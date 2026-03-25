@@ -287,7 +287,7 @@ Tầng 5: Benchmark + Report
     - `load-test/baseline-no-cache.js` — Baseline không cache
   - **Verify:** Mỗi script chạy được, output ra summary metrics
 
-- [ ] **6.2 Bảng Benchmark Hoàn Chỉnh** | Độ khó: **M** (~4h)
+- [x] **6.2 Bảng Benchmark Hoàn Chỉnh** | Độ khó: **M** (~4h)
   - **Output:** `docs/bench-results.md` với bảng số liệu đầy đủ
   - **Bảng bắt buộc:**
 
