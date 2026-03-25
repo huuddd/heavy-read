@@ -79,6 +79,21 @@ public final class CacheKeyBuilder {
     }
 
     /**
+     * Versioned cache key cho user profile.
+     * Ví dụ: user:7:v3:profile
+     *
+     * <p>Mỗi version = unique key → concurrent writes KHÔNG conflict.
+     * Orphaned keys (version cũ) tự expire theo TTL.
+     *
+     * @param userId  User ID
+     * @param version Version number từ DB column users.version
+     * @return Versioned cache key string
+     */
+    public static String versionedUserProfile(Long userId, Integer version) {
+        return USER_PREFIX + SEP + userId + SEP + "v" + version + SEP + "profile";
+    }
+
+    /**
      * Cache key cho feed page (cursor-based).
      * Ví dụ: feed:page:2024-01-15T10:30:00Z hoặc feed:page:first
      *

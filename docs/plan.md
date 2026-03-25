@@ -224,7 +224,7 @@ Tầng 5: Benchmark + Report
   - **Mô phỏng stampede:** k6 script với TTL=5s, 500 concurrent users
   - **Verify:** DB QPS không spike khi TTL hết hạn (so sánh trước/sau fix)
 
-- [ ] **4.4 Cache Versioning** | Độ khó: **M** (~4h)
+- [x] **4.4 Cache Versioning** | Độ khó: **M** (~4h)
   - **Output:** `VersionedCacheService` — cache key có version, bump version khi update
   - **Chi tiết:**
     - Cache key format: `user:{id}:v{version}:profile`

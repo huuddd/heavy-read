@@ -1,9 +1,9 @@
 package com.example.platform.user;
 
 import com.example.platform.cache.CacheKeyBuilder;
-import com.example.platform.cache.CacheService;
 import com.example.platform.cache.CachedResult;
 import com.example.platform.cache.CacheTtlProperties;
+import com.example.platform.cache.VersionedCacheService;
 import com.example.platform.common.ResourceNotFoundException;
 import com.example.platform.user.dto.UpdateProfileRequest;
 import com.example.platform.user.dto.UserProfileResponse;
@@ -15,22 +15,27 @@ import org.springframework.transaction.annotation.Transactional;
 import java.util.concurrent.TimeUnit;
 
 /**
- * UserService — Business logic cho user profile domain + cache-aside pattern.
+ * UserService — Business logic cho user profile domain + versioned cache-aside.
  *
  * <p>Trách nhiệm:
  * <ul>
- *   <li>Đọc user profile — cache-aside: Redis → DB fallback</li>
- *   <li>Update user profile — write + cache invalidation</li>
+ *   <li>Đọc user profile — versioned cache-aside: version lookup → Redis → DB fallback</li>
+ *   <li>Update user profile — write + proactive populate new versioned key</li>
  * </ul>
  *
- * <p>Cache-aside flow (task 3.1):
+ * <p>Versioned cache-aside flow (task 3.1 + 4.4):
  * <pre>
- *   GET → CacheService.get(user:{id}:profile) → HIT: return
- *                                              → MISS: DB query → SET → return
+ *   GET → findVersionById(id) → version=3
+ *       → VersionedCacheService.get("user:7:v3:profile") → HIT: return
+ *                                                        → MISS: DB query → SET → return
+ *
+ *   PUT → UPDATE DB → trigger bump v3→v4
+ *       → SET "user:7:v4:profile" (proactive populate)
+ *       → "user:7:v3:profile" orphaned → tự expire via TTL
  * </pre>
  *
- * <p>Cache key: user:{id}:profile — TTL 3 phút.
- * Task 4.4 sẽ thêm version: user:{id}:v{version}:profile.
+ * <p>Tại sao versioning: tránh race condition khi 2 concurrent PUT cùng user.
+ * Mỗi version = unique key → concurrent writes ghi vào key khác nhau → không conflict.
  *
  * <p>SOLID — Single Responsibility: UserService chỉ xử lý user profile.
  */
@@ -40,25 +45,27 @@ public class UserService {
     private static final Logger log = LoggerFactory.getLogger(UserService.class);
 
     private final UserRepository userRepository;
-    private final CacheService cacheService;
+    private final VersionedCacheService versionedCacheService;
     private final CacheTtlProperties ttlProperties;
 
     public UserService(UserRepository userRepository,
-                       CacheService cacheService,
+                       VersionedCacheService versionedCacheService,
                        CacheTtlProperties ttlProperties) {
         this.userRepository = userRepository;
-        this.cacheService = cacheService;
+        this.versionedCacheService = versionedCacheService;
         this.ttlProperties = ttlProperties;
     }
 
     /**
-     * Lấy user profile by ID — cache-aside pattern.
+     * Lấy user profile by ID — versioned cache-aside pattern.
      *
-     * <p>Flow:
-     * 1. Check Redis (key = user:{id}:profile) → HIT: return immediately
-     * 2. MISS: query PostgreSQL follower (via @Transactional readOnly)
-     * 3. SET vào Redis với TTL 3 phút
-     * 4. Return CachedResult chứa data + HIT/MISS status
+     * <p>Flow (task 3.1 + 4.4):
+     * 1. Lightweight version lookup: SELECT version FROM users WHERE id=:id (~0.1ms)
+     * 2. Build versioned key: user:{id}:v{version}:profile
+     * 3. Check Redis → HIT: return immediately
+     * 4. MISS: full DB query → SET versioned key TTL 3 phút → return
+     *
+     * <p>Race-safe: reader luôn đọc theo latest version từ DB → luôn correct.
      *
      * @param id User ID
      * @return CachedResult chứa UserProfileResponse + CacheStatus
@@ -66,36 +73,44 @@ public class UserService {
      */
     @Transactional(readOnly = true)
     public CachedResult<UserProfileResponse> getProfile(Long id) {
-        String cacheKey = CacheKeyBuilder.userProfile(id);
+        // 1. Lightweight version lookup — chỉ 1 column, ~0.1ms
+        Integer version = userRepository.findVersionById(id)
+                .orElseThrow(() -> new ResourceNotFoundException("User", id));
 
-        // 1. Check Redis cache
-        UserProfileResponse cached = cacheService.get(cacheKey, UserProfileResponse.class);
+        // 2. Build versioned cache key
+        String versionedKey = CacheKeyBuilder.versionedUserProfile(id, version);
+
+        // 3. Check Redis cache
+        UserProfileResponse cached = versionedCacheService.get(versionedKey, UserProfileResponse.class);
         if (cached != null) {
             return CachedResult.hit(cached);
         }
 
-        // 2. Cache MISS → query DB
-        log.debug("Cache MISS for user:{}:profile, querying DB", id);
+        // 4. Cache MISS → full DB query
+        log.debug("Cache MISS for user:{}:v{}:profile, querying DB", id, version);
 
         User user = userRepository.findById(id)
                 .orElseThrow(() -> new ResourceNotFoundException("User", id));
 
         UserProfileResponse response = mapToResponse(user);
 
-        // 3. SET vào Redis cache
-        cacheService.set(cacheKey, response, ttlProperties.getUserProfileMinutes(), TimeUnit.MINUTES);
+        // 5. SET versioned key
+        versionedCacheService.set(versionedKey, response,
+                ttlProperties.getUserProfileMinutes(), TimeUnit.MINUTES);
 
         return CachedResult.miss(response);
     }
 
     /**
-     * Update user profile — partial update + cache invalidation.
+     * Update user profile — partial update + proactive versioned cache populate.
      *
-     * <p>Chỉ update field non-null trong request.
-     * DB trigger fn_bump_user_version tự tăng version.
+     * <p>Flow (task 4.4):
+     * 1. UPDATE users SET ... → DB trigger bump version (v3 → v4)
+     * 2. SET "user:7:v4:profile" = newData, TTL=3min (proactive warm cache)
+     * 3. "user:7:v3:profile" orphaned → tự expire via TTL (no explicit delete needed)
      *
-     * <p>Cache invalidation: delete old cache key sau update.
-     * Task 4.4 sẽ dùng versioned key để invalidation chính xác hơn.
+     * <p>Race-safe: Thread A write v2 key, Thread B write v3 key → DIFFERENT KEYS.
+     * Reader luôn SELECT version từ DB → luôn đọc latest key.
      *
      * @param id User ID
      * @param request Partial update request
@@ -123,18 +138,21 @@ public class UserService {
         user = userRepository.save(user);
 
         // Sau save, DB trigger đã bump version (nếu có thay đổi thực sự)
-        // Refresh entity để lấy version mới từ DB
+        // Flush để đảm bảo trigger đã chạy + refresh version
         userRepository.flush();
 
-        // Cache invalidation — delete stale cache
-        // Đảm bảo next read sẽ query DB lấy data mới
-        String cacheKey = CacheKeyBuilder.userProfile(id);
-        cacheService.delete(cacheKey);
+        UserProfileResponse response = mapToResponse(user);
 
-        log.info("User profile updated: id={}, version={}", user.getId(), user.getVersion());
+        // Proactive populate: SET new versioned key ngay → next read sẽ HIT
+        // Old versioned key (v-1) orphaned → tự expire theo TTL → no explicit delete
+        String newVersionedKey = CacheKeyBuilder.versionedUserProfile(id, user.getVersion());
+        versionedCacheService.set(newVersionedKey, response,
+                ttlProperties.getUserProfileMinutes(), TimeUnit.MINUTES);
 
-        // TODO (task 4.4): Cache versioning — delete old version key, set new version key
-        return mapToResponse(user);
+        log.info("User profile updated: id={}, version={}, cacheKey={}",
+                user.getId(), user.getVersion(), newVersionedKey);
+
+        return response;
     }
 
     // -- Private mapping method --
