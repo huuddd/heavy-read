@@ -189,7 +189,7 @@ Tầng 5: Benchmark + Report
 > **Mục tiêu:** Hệ thống chịu được extreme scenarios — hot key, stampede, concurrent update.
 > **Giải quyết vấn đề đề bài:** §4.4 Hot Key, §4.5 Cache Stampede, §4.6 Cache Versioning
 
-- [ ] **4.1 Hot Key — Request Coalescing** | Độ khó: **L** (~6h)
+- [x] **4.1 Hot Key — Request Coalescing** | Độ khó: **L** (~6h)
   - **Output:** `HotKeyCoalescer` — chỉ 1 request đi DB khi cache miss, các request khác chờ CompletableFuture
   - **Chi tiết:**
     - `ConcurrentHashMap<String, CompletableFuture<T>>` — key = cache key, value = pending future

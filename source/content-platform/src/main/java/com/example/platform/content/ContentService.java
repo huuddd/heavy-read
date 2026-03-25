@@ -4,6 +4,7 @@ import com.example.platform.cache.CacheKeyBuilder;
 import com.example.platform.cache.CacheService;
 import com.example.platform.cache.CachedResult;
 import com.example.platform.cache.CacheTtlProperties;
+import com.example.platform.cache.HotKeyCoalescer;
 import com.example.platform.common.ResourceNotFoundException;
 import com.example.platform.content.dto.ContentMetadataResponse;
 import com.example.platform.content.dto.ContentResponse;
@@ -53,29 +54,35 @@ public class ContentService {
     private final UserRepository userRepository;
     private final CacheService cacheService;
     private final CacheTtlProperties ttlProperties;
+    private final HotKeyCoalescer hotKeyCoalescer;
 
     public ContentService(ContentRepository contentRepository,
                           ContentMetadataRepository metadataRepository,
                           UserRepository userRepository,
                           CacheService cacheService,
-                          CacheTtlProperties ttlProperties) {
+                          CacheTtlProperties ttlProperties,
+                          HotKeyCoalescer hotKeyCoalescer) {
         this.contentRepository = contentRepository;
         this.metadataRepository = metadataRepository;
         this.userRepository = userRepository;
         this.cacheService = cacheService;
         this.ttlProperties = ttlProperties;
+        this.hotKeyCoalescer = hotKeyCoalescer;
     }
 
     /**
-     * Lấy content detail by ID — cache-aside pattern.
+     * Lấy content detail by ID — cache-aside + hot key coalescing.
      *
-     * <p>Flow:
+     * <p>Flow (task 3.1 + 4.1):
      * 1. Check Redis (key = content:{id}) → HIT: return immediately
-     * 2. MISS: query PostgreSQL follower (via @Transactional readOnly)
-     * 3. SET vào Redis với TTL 10 phút
-     * 4. Return CachedResult chứa data + HIT/MISS status
+     * 2. MISS → HotKeyCoalescer.coalesce(key, dbQuery)
+     *    → Winner thread: query DB → SET cache → return
+     *    → Loser threads: chờ kết quả từ winner (no duplicate DB queries)
+     * 3. Return CachedResult chứa data + HIT/MISS status
      *
-     * <p>Controller dùng CachedResult.status() để set X-Cache header.
+     * <p>Hot key scenario: content viral (id=42) nhận 10,000 req/s
+     * → cache miss đồng loạt → coalescer giới hạn chỉ 1 DB query
+     * → 9,999 threads chờ CompletableFuture → tất cả nhận cùng kết quả.
      *
      * @param id Content ID
      * @return CachedResult chứa ContentResponse + CacheStatus
@@ -91,21 +98,26 @@ public class ContentService {
             return CachedResult.hit(cached);
         }
 
-        // 2. Cache MISS → query DB
-        log.debug("Cache MISS for content:{}, querying DB", id);
+        // 2. Cache MISS → coalesce concurrent requests
+        // Chỉ 1 thread query DB, các thread khác chờ CompletableFuture
+        ContentResponse response = hotKeyCoalescer.coalesce(cacheKey, () -> {
+            log.debug("Cache MISS for content:{}, querying DB (coalesced)", id);
 
-        Content content = contentRepository.findById(id)
-                .orElseThrow(() -> new ResourceNotFoundException("Content", id));
+            Content content = contentRepository.findById(id)
+                    .orElseThrow(() -> new ResourceNotFoundException("Content", id));
 
-        // Lấy author name — tách query giúp cache riêng biệt (content vs user)
-        String authorName = userRepository.findById(content.getAuthorId())
-                .map(User::getDisplayName)
-                .orElse("Unknown");
+            // Lấy author name — tách query giúp cache riêng biệt (content vs user)
+            String authorName = userRepository.findById(content.getAuthorId())
+                    .map(User::getDisplayName)
+                    .orElse("Unknown");
 
-        ContentResponse response = mapToResponse(content, authorName);
+            ContentResponse result = mapToResponse(content, authorName);
 
-        // 3. SET vào Redis cache
-        cacheService.set(cacheKey, response, ttlProperties.getContentDetailMinutes(), TimeUnit.MINUTES);
+            // SET vào Redis cache — chỉ winner thread thực hiện
+            cacheService.set(cacheKey, result, ttlProperties.getContentDetailMinutes(), TimeUnit.MINUTES);
+
+            return result;
+        });
 
         return CachedResult.miss(response);
     }
