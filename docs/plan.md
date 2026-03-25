@@ -157,7 +157,7 @@ Tầng 5: Benchmark + Report
     - Serialization: Jackson JSON (không dùng JDK serialization)
   - **Verify:** Lần 1 MISS, lần 2 HIT. Check Redis key tồn tại.
 
-- [ ] **3.2 TTL Strategy theo Data Type** | Độ khó: **S** (~2h)
+- [x] **3.2 TTL Strategy theo Data Type** | Độ khó: **S** (~2h)
   - **Output:** TTL khác nhau cho từng loại data, configurable qua `application.yml`
   - **TTL config:**
 

@@ -3,6 +3,7 @@ package com.example.platform.user;
 import com.example.platform.cache.CacheKeyBuilder;
 import com.example.platform.cache.CacheService;
 import com.example.platform.cache.CachedResult;
+import com.example.platform.cache.CacheTtlProperties;
 import com.example.platform.common.ResourceNotFoundException;
 import com.example.platform.user.dto.UpdateProfileRequest;
 import com.example.platform.user.dto.UserProfileResponse;
@@ -38,16 +39,16 @@ public class UserService {
 
     private static final Logger log = LoggerFactory.getLogger(UserService.class);
 
-    /** TTL cho user profile cache — 3 phút (sẽ extract thành config ở task 3.2) */
-    private static final long PROFILE_CACHE_TTL_MINUTES = 3;
-
     private final UserRepository userRepository;
     private final CacheService cacheService;
+    private final CacheTtlProperties ttlProperties;
 
     public UserService(UserRepository userRepository,
-                       CacheService cacheService) {
+                       CacheService cacheService,
+                       CacheTtlProperties ttlProperties) {
         this.userRepository = userRepository;
         this.cacheService = cacheService;
+        this.ttlProperties = ttlProperties;
     }
 
     /**
@@ -82,7 +83,7 @@ public class UserService {
         UserProfileResponse response = mapToResponse(user);
 
         // 3. SET vào Redis cache
-        cacheService.set(cacheKey, response, PROFILE_CACHE_TTL_MINUTES, TimeUnit.MINUTES);
+        cacheService.set(cacheKey, response, ttlProperties.getUserProfileMinutes(), TimeUnit.MINUTES);
 
         return CachedResult.miss(response);
     }

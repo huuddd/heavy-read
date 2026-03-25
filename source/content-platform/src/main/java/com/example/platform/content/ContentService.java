@@ -3,6 +3,7 @@ package com.example.platform.content;
 import com.example.platform.cache.CacheKeyBuilder;
 import com.example.platform.cache.CacheService;
 import com.example.platform.cache.CachedResult;
+import com.example.platform.cache.CacheTtlProperties;
 import com.example.platform.common.ResourceNotFoundException;
 import com.example.platform.content.dto.ContentMetadataResponse;
 import com.example.platform.content.dto.ContentResponse;
@@ -47,25 +48,22 @@ public class ContentService {
 
     private static final Logger log = LoggerFactory.getLogger(ContentService.class);
 
-    /** TTL cho content detail cache — 10 phút (sẽ extract thành config ở task 3.2) */
-    private static final long CONTENT_CACHE_TTL_MINUTES = 10;
-
-    /** TTL cho metadata cache — 30 phút (metadata ổn định, thay đổi rất ít) */
-    private static final long METADATA_CACHE_TTL_MINUTES = 30;
-
     private final ContentRepository contentRepository;
     private final ContentMetadataRepository metadataRepository;
     private final UserRepository userRepository;
     private final CacheService cacheService;
+    private final CacheTtlProperties ttlProperties;
 
     public ContentService(ContentRepository contentRepository,
                           ContentMetadataRepository metadataRepository,
                           UserRepository userRepository,
-                          CacheService cacheService) {
+                          CacheService cacheService,
+                          CacheTtlProperties ttlProperties) {
         this.contentRepository = contentRepository;
         this.metadataRepository = metadataRepository;
         this.userRepository = userRepository;
         this.cacheService = cacheService;
+        this.ttlProperties = ttlProperties;
     }
 
     /**
@@ -107,7 +105,7 @@ public class ContentService {
         ContentResponse response = mapToResponse(content, authorName);
 
         // 3. SET vào Redis cache
-        cacheService.set(cacheKey, response, CONTENT_CACHE_TTL_MINUTES, TimeUnit.MINUTES);
+        cacheService.set(cacheKey, response, ttlProperties.getContentDetailMinutes(), TimeUnit.MINUTES);
 
         return CachedResult.miss(response);
     }
@@ -140,7 +138,7 @@ public class ContentService {
         ContentMetadataResponse response = mapToMetadataResponse(metadata);
 
         // 3. SET vào Redis cache
-        cacheService.set(cacheKey, response, METADATA_CACHE_TTL_MINUTES, TimeUnit.MINUTES);
+        cacheService.set(cacheKey, response, ttlProperties.getMetadataMinutes(), TimeUnit.MINUTES);
 
         return CachedResult.miss(response);
     }

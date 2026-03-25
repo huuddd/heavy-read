@@ -99,11 +99,12 @@ source/content-platform/
     │       ├── RoutingDataSource.java   (AbstractRoutingDataSource)
     │       ├── DataSourceConfig.java    (dual HikariCP pools)
     │       └── TransactionRoutingAspect.java (AOP: readOnly → follower)
-    ├── cache/                         ← Task 3.1: Cache-aside pattern
+    ├── cache/                         ← Task 3.1 + 3.2: Cache layer
     │   ├── CacheKeyBuilder.java       (centralized cache key factory)
     │   ├── CacheService.java          (RedisTemplate wrapper + fault tolerance)
     │   ├── CacheStatus.java           (enum: HIT, MISS)
-    │   └── CachedResult.java          (generic wrapper: data + status)
+    │   ├── CachedResult.java          (generic wrapper: data + status)
+    │   └── CacheTtlProperties.java    (Task 3.2: TTL config per data type)
     ├── content/
     │   ├── Content.java             ← JPA entity
     │   ├── ContentMetadata.java     ← JPA entity (tách cho TTL cache khác)
@@ -146,7 +147,7 @@ source/content-platform/
 - [x] **2.2** Materialized View / Denormalized Feed
 - [x] **2.3** Read Replica Routing
 - [x] **3.1** Cache-Aside Pattern (Redis)
-- [ ] **3.2** TTL Strategy
+- [x] **3.2** TTL Strategy
 - [ ] **3.3** Cache Invalidation on Write
 - [ ] **4.1** Hot Key — Request Coalescing
 - [ ] **4.2** Hot Key — Cache Key Fanout
