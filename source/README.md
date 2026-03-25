@@ -92,7 +92,13 @@ source/content-platform/
     ├── ContentPlatformApplication.java  ← Main entry point
     ├── config/
     │   ├── RedisConfig.java         ← RedisTemplate + JSON serialization
-    │   └── JacksonConfig.java       ← ObjectMapper + JavaTimeModule
+    │   ├── JacksonConfig.java       ← ObjectMapper + JavaTimeModule
+    │   └── datasource/              ← Task 2.3: Read replica routing
+    │       ├── DataSourceType.java      (enum: LEADER, FOLLOWER)
+    │       ├── DataSourceContextHolder.java (ThreadLocal routing key)
+    │       ├── RoutingDataSource.java   (AbstractRoutingDataSource)
+    │       ├── DataSourceConfig.java    (dual HikariCP pools)
+    │       └── TransactionRoutingAspect.java (AOP: readOnly → follower)
     ├── content/
     │   ├── Content.java             ← JPA entity
     │   ├── ContentMetadata.java     ← JPA entity (tách cho TTL cache khác)
@@ -133,7 +139,7 @@ source/content-platform/
 - [x] **1.3** Spring Boot Project Scaffold
 - [x] **2.1** CRUD Endpoints + Indexing
 - [x] **2.2** Materialized View / Denormalized Feed
-- [ ] **2.3** Read Replica Routing
+- [x] **2.3** Read Replica Routing
 - [ ] **3.1** Cache-Aside Pattern (Redis)
 - [ ] **3.2** TTL Strategy
 - [ ] **3.3** Cache Invalidation on Write

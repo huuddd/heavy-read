@@ -130,7 +130,7 @@ Tầng 5: Benchmark + Report
   - **Đo lường:** Query time feed trước/sau materialized view
   - **Verify:** `GET /api/v1/feed` trả kết quả < 50ms trên 100k records
 
-- [ ] **2.3 Read Replica Routing** | Độ khó: **M** (~4h)
+- [x] **2.3 Read Replica Routing** | Độ khó: **M** (~4h)
   - **Output:** Write → leader, Read → follower qua `AbstractRoutingDataSource`
   - **Chi tiết:**
     - `RoutingDataSource extends AbstractRoutingDataSource`

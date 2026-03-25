@@ -82,6 +82,15 @@
         </dependency>
 
         <!-- =================================================================
+             AOP — AspectJ support cho TransactionRoutingAspect
+             Dùng từ: task 2.3 (read replica routing via @Aspect)
+             ================================================================= -->
+        <dependency>
+            <groupId>org.springframework.boot</groupId>
+            <artifactId>spring-boot-starter-aop</artifactId>
+        </dependency>
+
+        <!-- =================================================================
              Validation — Jakarta Bean Validation (hibernate-validator)
              Dùng từ: task 2.1 (DTO validation: @NotBlank, @Size, @NotNull)
              ================================================================= -->
