@@ -1,0 +1,148 @@
+# =============================================================================
+# Application Configuration — Read-Heavy Content Delivery Platform
+# =============================================================================
+# Cấu hình theo môi trường:
+#   - Default (file này): dùng cho Docker Compose (hostname: pg-leader, redis...)
+#   - application-local.yml: override cho dev local (localhost, port mapping)
+#
+# Dual datasource strategy:
+#   - spring.datasource.leader: primary DB (R/W) → pg-leader:5432
+#   - spring.datasource.follower: replica DB (R/O) → pg-follower:5432
+#   - Routing logic sẽ implement ở task 2.3 (AbstractRoutingDataSource)
+#   - Hiện tại dùng leader làm default datasource
+# =============================================================================
+
+server:
+  port: 8080
+
+# ---------------------------------------------------------------------------
+# Spring Datasource — Leader (Primary, R/W)
+# ---------------------------------------------------------------------------
+# Đây là default datasource. Task 2.3 sẽ thêm routing logic.
+# HikariCP pool: max 20 connections (phù hợp cho Docker container)
+# ---------------------------------------------------------------------------
+spring:
+  application:
+    name: content-platform
+
+  datasource:
+    url: jdbc:postgresql://pg-leader:5432/content_platform
+    username: app_user
+    password: app_password
+    driver-class-name: org.postgresql.Driver
+    hikari:
+      pool-name: leader-pool
+      maximum-pool-size: 20
+      minimum-idle: 5
+      idle-timeout: 30000
+      connection-timeout: 10000
+      max-lifetime: 600000
+
+  # ---------------------------------------------------------------------------
+  # JPA / Hibernate
+  # ---------------------------------------------------------------------------
+  # ddl-auto: validate — KHÔNG tự tạo/sửa schema (schema đã tạo bởi SQL init)
+  # show-sql: true cho development, tắt ở production
+  # open-in-view: false — best practice, tránh lazy loading ngoài transaction
+  # ---------------------------------------------------------------------------
+  jpa:
+    database-platform: org.hibernate.dialect.PostgreSQLDialect
+    hibernate:
+      ddl-auto: validate
+    show-sql: false
+    open-in-view: false
+    properties:
+      hibernate:
+        format_sql: true
+        default_schema: public
+        jdbc:
+          time_zone: UTC
+
+  # ---------------------------------------------------------------------------
+  # Redis — Cache Layer
+  # ---------------------------------------------------------------------------
+  # Lettuce (default client): non-blocking, thread-safe, connection pooling
+  # timeout: 2s — nếu Redis không response trong 2s → fallback sang DB
+  # ---------------------------------------------------------------------------
+  data:
+    redis:
+      host: redis
+      port: 6379
+      timeout: 2000ms
+      lettuce:
+        pool:
+          max-active: 20
+          max-idle: 10
+          min-idle: 5
+          max-wait: 1000ms
+
+  # ---------------------------------------------------------------------------
+  # Jackson — JSON Serialization
+  # ---------------------------------------------------------------------------
+  jackson:
+    serialization:
+      write-dates-as-timestamps: false
+    deserialization:
+      fail-on-unknown-properties: false
+    default-property-inclusion: non_null
+    time-zone: UTC
+
+# ---------------------------------------------------------------------------
+# Actuator — Health Check + Metrics
+# ---------------------------------------------------------------------------
+# Expose health endpoint cho Docker healthcheck + K8s probes
+# health.show-details: always — hiển thị status từng component (db, redis)
+# Probes enabled cho K8s liveness/readiness
+# ---------------------------------------------------------------------------
+management:
+  endpoints:
+    web:
+      exposure:
+        include: health,info,metrics
+  endpoint:
+    health:
+      show-details: always
+      probes:
+        enabled: true
+  health:
+    redis:
+      enabled: true
+    db:
+      enabled: true
+
+# ---------------------------------------------------------------------------
+# Logging
+# ---------------------------------------------------------------------------
+logging:
+  level:
+    root: INFO
+    com.example.platform: DEBUG
+    org.springframework.data.redis: INFO
+    org.hibernate.SQL: INFO
+
+# ---------------------------------------------------------------------------
+# Custom Application Properties
+# ---------------------------------------------------------------------------
+# Follower datasource config — dùng cho task 2.3 (read replica routing)
+# Khai báo sẵn để không phải sửa file này sau
+# ---------------------------------------------------------------------------
+app:
+  datasource:
+    follower:
+      url: jdbc:postgresql://pg-follower:5432/content_platform
+      username: app_user
+      password: app_password
+      hikari:
+        pool-name: follower-pool
+        maximum-pool-size: 30
+        minimum-idle: 5
+        idle-timeout: 30000
+        connection-timeout: 10000
+        max-lifetime: 600000
+  # Cache TTL config — dùng cho task 3.2
+  cache:
+    ttl:
+      content-detail-minutes: 10
+      user-profile-minutes: 3
+      feed-seconds: 45
+      metadata-minutes: 30

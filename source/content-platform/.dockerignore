@@ -1,0 +1,29 @@
+# Ignore files không cần thiết trong Docker build context
+# Giảm build context size → build nhanh hơn
+
+# IDE files
+.idea/
+*.iml
+.vscode/
+.settings/
+.project
+.classpath
+
+# Build output (sẽ build trong Docker)
+target/
+
+# Git
+.git/
+.gitignore
+
+# Docker files (tránh recursive copy)
+docker/
+docker-compose.yml
+Dockerfile
+.dockerignore
+
+# K8s
+k8s/
+
+# Docs
+*.md

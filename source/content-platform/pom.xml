@@ -1,0 +1,136 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!--
+  =============================================================================
+  Maven POM — Read-Heavy Content Delivery Platform
+  =============================================================================
+  Spring Boot 3.x + Java 17+
+  
+  Dependency strategy:
+    - Chỉ khai báo dependencies thực sự cần ở thời điểm hiện tại
+    - Các dependency cho task sau (caffeine, etc.) sẽ thêm khi implement task đó
+    - Version management: dùng spring-boot-starter-parent để đồng bộ version
+  
+  Build strategy:
+    - spring-boot-maven-plugin: tạo executable JAR (fat JAR)
+    - Maven Wrapper (mvnw): không cần cài Maven trên máy host
+  =============================================================================
+-->
+<project xmlns="http://maven.apache.org/POM/4.0.0"
+         xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
+         xsi:schemaLocation="http://maven.apache.org/POM/4.0.0 
+                             https://maven.apache.org/xsd/maven-4.0.0.xsd">
+    <modelVersion>4.0.0</modelVersion>
+
+    <!-- ===================================================================
+         Parent: Spring Boot Starter Parent
+         Quản lý version cho tất cả Spring dependencies → tránh conflict
+         =================================================================== -->
+    <parent>
+        <groupId>org.springframework.boot</groupId>
+        <artifactId>spring-boot-starter-parent</artifactId>
+        <version>3.2.5</version>
+        <relativePath/>
+    </parent>
+
+    <groupId>com.example</groupId>
+    <artifactId>content-platform</artifactId>
+    <version>1.0.0</version>
+    <packaging>jar</packaging>
+    <name>content-platform</name>
+    <description>Read-Heavy Content Delivery Platform — Capstone Project</description>
+
+    <properties>
+        <java.version>17</java.version>
+    </properties>
+
+    <dependencies>
+        <!-- =================================================================
+             Web — REST API + Embedded Tomcat
+             Dùng từ: task 1.3 (scaffold), task 2.1 (CRUD endpoints)
+             ================================================================= -->
+        <dependency>
+            <groupId>org.springframework.boot</groupId>
+            <artifactId>spring-boot-starter-web</artifactId>
+        </dependency>
+
+        <!-- =================================================================
+             Data JPA — Hibernate + JPA + Spring Data Repository
+             Dùng từ: task 2.1 (CRUD), task 2.3 (read replica routing)
+             ================================================================= -->
+        <dependency>
+            <groupId>org.springframework.boot</groupId>
+            <artifactId>spring-boot-starter-data-jpa</artifactId>
+        </dependency>
+
+        <!-- =================================================================
+             Data Redis — RedisTemplate + Connection Pool (Lettuce)
+             Dùng từ: task 3.1 (cache-aside pattern)
+             Khai báo sẵn để verify Redis connection qua Actuator health check
+             ================================================================= -->
+        <dependency>
+            <groupId>org.springframework.boot</groupId>
+            <artifactId>spring-boot-starter-data-redis</artifactId>
+        </dependency>
+
+        <!-- =================================================================
+             Actuator — Health check, metrics, info endpoints
+             Dùng từ: task 1.3 (health check cho Docker + K8s probes)
+             ================================================================= -->
+        <dependency>
+            <groupId>org.springframework.boot</groupId>
+            <artifactId>spring-boot-starter-actuator</artifactId>
+        </dependency>
+
+        <!-- =================================================================
+             Validation — Jakarta Bean Validation (hibernate-validator)
+             Dùng từ: task 2.1 (DTO validation: @NotBlank, @Size, @NotNull)
+             ================================================================= -->
+        <dependency>
+            <groupId>org.springframework.boot</groupId>
+            <artifactId>spring-boot-starter-validation</artifactId>
+        </dependency>
+
+        <!-- =================================================================
+             PostgreSQL JDBC Driver
+             ================================================================= -->
+        <dependency>
+            <groupId>org.postgresql</groupId>
+            <artifactId>postgresql</artifactId>
+            <scope>runtime</scope>
+        </dependency>
+
+        <!-- =================================================================
+             HikariCP — Connection pool (đã included trong starter-data-jpa)
+             Khai báo explicit để lock version nếu cần tune pool size
+             ================================================================= -->
+        <!-- HikariCP is auto-included by spring-boot-starter-data-jpa -->
+
+        <!-- =================================================================
+             Jackson — JSON serialization/deserialization
+             Đã included trong spring-boot-starter-web, khai báo thêm modules
+             ================================================================= -->
+        <dependency>
+            <groupId>com.fasterxml.jackson.datatype</groupId>
+            <artifactId>jackson-datatype-jsr310</artifactId>
+        </dependency>
+
+        <!-- =================================================================
+             Test
+             ================================================================= -->
+        <dependency>
+            <groupId>org.springframework.boot</groupId>
+            <artifactId>spring-boot-starter-test</artifactId>
+            <scope>test</scope>
+        </dependency>
+    </dependencies>
+
+    <build>
+        <plugins>
+            <!-- Spring Boot Maven Plugin — tạo executable fat JAR -->
+            <plugin>
+                <groupId>org.springframework.boot</groupId>
+                <artifactId>spring-boot-maven-plugin</artifactId>
+            </plugin>
+        </plugins>
+    </build>
+</project>
