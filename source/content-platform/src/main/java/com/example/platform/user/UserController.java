@@ -1,5 +1,6 @@
 package com.example.platform.user;
 
+import com.example.platform.cache.CachedResult;
 import com.example.platform.user.dto.UpdateProfileRequest;
 import com.example.platform.user.dto.UserProfileResponse;
 import jakarta.validation.Valid;
@@ -11,13 +12,12 @@ import org.springframework.web.bind.annotation.*;
  *
  * <p>Endpoints:
  * <ul>
- *   <li>GET /api/v1/users/{id}/profile — đọc profile (cần cache versioning)</li>
- *   <li>PUT /api/v1/users/{id}/profile — update profile (trigger version bump)</li>
+ *   <li>GET /api/v1/users/{id}/profile — đọc profile (cache-aside, task 3.1)</li>
+ *   <li>PUT /api/v1/users/{id}/profile — update profile (trigger version bump + invalidation)</li>
  * </ul>
  *
  * <p>Design: Thin Controller — business logic ở UserService.
- * Profile là target cho cache versioning (task 4.4):
- * cache key = user:{id}:v{version}:profile
+ * X-Cache header dynamic từ CachedResult (HIT/MISS).
  */
 @RestController
 @RequestMapping("/api/v1/users")
@@ -32,17 +32,17 @@ public class UserController {
     /**
      * GET /api/v1/users/{id}/profile — Đọc user profile.
      *
-     * <p>Cache strategy (task 3.1+): Cache-aside, TTL 3 phút.
+     * <p>Cache strategy: Cache-aside, TTL 3 phút.
      * Cache versioning (task 4.4): key = user:{id}:v{version}:profile
      *
-     * <p>Response header X-Cache: MISS (hiện tại) | HIT (sau task 3.1)
+     * <p>Response header X-Cache: HIT (từ Redis) | MISS (từ DB, đã cache)
      */
     @GetMapping("/{id}/profile")
     public ResponseEntity<UserProfileResponse> getProfile(@PathVariable Long id) {
-        UserProfileResponse profile = userService.getProfile(id);
+        CachedResult<UserProfileResponse> result = userService.getProfile(id);
         return ResponseEntity.ok()
-                .header("X-Cache", "MISS")
-                .body(profile);
+                .header("X-Cache", result.status().name())
+                .body(result.data());
     }
 
     /**
@@ -50,8 +50,7 @@ public class UserController {
      *
      * <p>Write operation → leader DB (task 2.3).
      * DB trigger tự bump version nếu data thực sự thay đổi.
-     * Sau task 3.3: trigger cache invalidation.
-     * Sau task 4.4: invalidation dựa trên versioned cache key.
+     * Cache invalidation: delete stale cache key sau update.
      */
     @PutMapping("/{id}/profile")
     public ResponseEntity<UserProfileResponse> updateProfile(

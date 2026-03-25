@@ -147,7 +147,7 @@ Tầng 5: Benchmark + Report
 > **Mục tiêu:** Cache-aside pattern hoạt động đúng, TTL hợp lý, invalidation không bị stale data.
 > **Giải quyết vấn đề đề bài:** §4.3 External Caching
 
-- [ ] **3.1 Cache-Aside Pattern (Redis)** | Độ khó: **M** (~4h)
+- [x] **3.1 Cache-Aside Pattern (Redis)** | Độ khó: **M** (~4h)
   - **Output:** Cache cho `GET /content/{id}` và `GET /users/{id}/profile` + response header `X-Cache: HIT|MISS`
   - **Chi tiết:**
     - `CacheService` — wrapper cho RedisTemplate với get/set/delete

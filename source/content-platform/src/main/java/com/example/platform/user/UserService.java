@@ -1,5 +1,8 @@
 package com.example.platform.user;
 
+import com.example.platform.cache.CacheKeyBuilder;
+import com.example.platform.cache.CacheService;
+import com.example.platform.cache.CachedResult;
 import com.example.platform.common.ResourceNotFoundException;
 import com.example.platform.user.dto.UpdateProfileRequest;
 import com.example.platform.user.dto.UserProfileResponse;
@@ -8,71 +11,90 @@ import org.slf4j.LoggerFactory;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
+import java.util.concurrent.TimeUnit;
+
 /**
- * UserService — Business logic cho user profile domain.
+ * UserService — Business logic cho user profile domain + cache-aside pattern.
  *
  * <p>Trách nhiệm:
  * <ul>
- *   <li>Đọc user profile — GET /api/v1/users/{id}/profile</li>
- *   <li>Update user profile — PUT /api/v1/users/{id}/profile</li>
+ *   <li>Đọc user profile — cache-aside: Redis → DB fallback</li>
+ *   <li>Update user profile — write + cache invalidation</li>
  * </ul>
  *
- * <p>Design decisions:
- * <ul>
- *   <li>Profile update trigger DB trigger fn_bump_user_version (task 1.2)
- *       → version tự tăng → cache versioning (task 4.4)</li>
- *   <li>Cache sẽ thêm ở getProfile() — task 3.1</li>
- *   <li>Cache invalidation sẽ thêm ở updateProfile() — task 3.3</li>
- *   <li>Partial update: chỉ update field non-null trong request</li>
- * </ul>
+ * <p>Cache-aside flow (task 3.1):
+ * <pre>
+ *   GET → CacheService.get(user:{id}:profile) → HIT: return
+ *                                              → MISS: DB query → SET → return
+ * </pre>
+ *
+ * <p>Cache key: user:{id}:profile — TTL 3 phút.
+ * Task 4.4 sẽ thêm version: user:{id}:v{version}:profile.
  *
  * <p>SOLID — Single Responsibility: UserService chỉ xử lý user profile.
- * Không chứa feed logic hay content logic.
  */
 @Service
 public class UserService {
 
     private static final Logger log = LoggerFactory.getLogger(UserService.class);
 
-    private final UserRepository userRepository;
+    /** TTL cho user profile cache — 3 phút (sẽ extract thành config ở task 3.2) */
+    private static final long PROFILE_CACHE_TTL_MINUTES = 3;
 
-    public UserService(UserRepository userRepository) {
+    private final UserRepository userRepository;
+    private final CacheService cacheService;
+
+    public UserService(UserRepository userRepository,
+                       CacheService cacheService) {
         this.userRepository = userRepository;
+        this.cacheService = cacheService;
     }
 
     /**
-     * Lấy user profile by ID.
+     * Lấy user profile by ID — cache-aside pattern.
      *
-     * <p>Flow hiện tại (chưa có cache):
-     * Request → DB query → map to DTO → response
-     *
-     * <p>Flow sau task 3.1 + 4.4:
-     * Request → Check Redis key user:{id}:v{version}:profile → HIT: return
-     * → MISS: DB query → SET versioned key → return
+     * <p>Flow:
+     * 1. Check Redis (key = user:{id}:profile) → HIT: return immediately
+     * 2. MISS: query PostgreSQL follower (via @Transactional readOnly)
+     * 3. SET vào Redis với TTL 3 phút
+     * 4. Return CachedResult chứa data + HIT/MISS status
      *
      * @param id User ID
-     * @return UserProfileResponse DTO
+     * @return CachedResult chứa UserProfileResponse + CacheStatus
      * @throws ResourceNotFoundException nếu user không tồn tại
      */
     @Transactional(readOnly = true)
-    public UserProfileResponse getProfile(Long id) {
-        log.debug("Fetching user profile: id={}", id);
+    public CachedResult<UserProfileResponse> getProfile(Long id) {
+        String cacheKey = CacheKeyBuilder.userProfile(id);
+
+        // 1. Check Redis cache
+        UserProfileResponse cached = cacheService.get(cacheKey, UserProfileResponse.class);
+        if (cached != null) {
+            return CachedResult.hit(cached);
+        }
+
+        // 2. Cache MISS → query DB
+        log.debug("Cache MISS for user:{}:profile, querying DB", id);
 
         User user = userRepository.findById(id)
                 .orElseThrow(() -> new ResourceNotFoundException("User", id));
 
-        return mapToResponse(user);
+        UserProfileResponse response = mapToResponse(user);
+
+        // 3. SET vào Redis cache
+        cacheService.set(cacheKey, response, PROFILE_CACHE_TTL_MINUTES, TimeUnit.MINUTES);
+
+        return CachedResult.miss(response);
     }
 
     /**
-     * Update user profile — partial update.
+     * Update user profile — partial update + cache invalidation.
      *
      * <p>Chỉ update field non-null trong request.
-     * DB trigger fn_bump_user_version sẽ tự động tăng version
-     * nếu display_name, bio, hoặc avatar_url thay đổi.
+     * DB trigger fn_bump_user_version tự tăng version.
      *
-     * <p>Sau task 3.3: method này sẽ trigger cache invalidation.
-     * Sau task 4.4: invalidation sẽ dựa trên versioned cache key.
+     * <p>Cache invalidation: delete old cache key sau update.
+     * Task 4.4 sẽ dùng versioned key để invalidation chính xác hơn.
      *
      * @param id User ID
      * @param request Partial update request
@@ -103,10 +125,14 @@ public class UserService {
         // Refresh entity để lấy version mới từ DB
         userRepository.flush();
 
+        // Cache invalidation — delete stale cache
+        // Đảm bảo next read sẽ query DB lấy data mới
+        String cacheKey = CacheKeyBuilder.userProfile(id);
+        cacheService.delete(cacheKey);
+
         log.info("User profile updated: id={}, version={}", user.getId(), user.getVersion());
 
-        // TODO (task 3.3): Cache invalidation — delete user:{id}:profile
-        // TODO (task 4.4): Cache versioning — delete old version key
+        // TODO (task 4.4): Cache versioning — delete old version key, set new version key
         return mapToResponse(user);
     }
 

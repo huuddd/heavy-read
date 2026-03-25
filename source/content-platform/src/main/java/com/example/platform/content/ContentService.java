@@ -1,5 +1,8 @@
 package com.example.platform.content;
 
+import com.example.platform.cache.CacheKeyBuilder;
+import com.example.platform.cache.CacheService;
+import com.example.platform.cache.CachedResult;
 import com.example.platform.common.ResourceNotFoundException;
 import com.example.platform.content.dto.ContentMetadataResponse;
 import com.example.platform.content.dto.ContentResponse;
@@ -11,85 +14,122 @@ import org.slf4j.LoggerFactory;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
+import java.util.concurrent.TimeUnit;
+
 /**
- * ContentService — Business logic cho content domain.
+ * ContentService — Business logic cho content domain + cache-aside pattern.
  *
  * <p>Trách nhiệm:
  * <ul>
- *   <li>Đọc content by ID — GET /api/v1/content/{id}</li>
- *   <li>Đọc metadata by content ID — GET /api/v1/content/{id}/metadata</li>
- *   <li>Tạo content mới — POST /api/v1/content</li>
+ *   <li>Đọc content by ID — cache-aside: Redis → DB fallback</li>
+ *   <li>Đọc metadata by content ID — cache-aside: Redis → DB fallback</li>
+ *   <li>Tạo content mới — write qua leader DB</li>
  * </ul>
  *
- * <p>Design decisions:
+ * <p>Cache-aside flow (task 3.1):
+ * <pre>
+ *   GET → CacheService.get(key) → HIT: return CachedResult.hit(data)
+ *                                → MISS: DB query → CacheService.set(key, data, TTL)
+ *                                                 → return CachedResult.miss(data)
+ * </pre>
+ *
+ * <p>Cache key patterns (qua CacheKeyBuilder):
  * <ul>
- *   <li>@Transactional(readOnly = true) cho read methods — hint cho JPA flush mode
- *       + chuẩn bị cho read replica routing (task 2.3)</li>
- *   <li>Entity → DTO mapping trong service layer (không ở controller)
- *       vì service biết domain logic, controller chỉ biết HTTP</li>
- *   <li>Cache sẽ được thêm ở đây (task 3.1) — service là điểm chèn cache tự nhiên</li>
+ *   <li>content:{id} — content detail, TTL 10 phút</li>
+ *   <li>metadata:{id} — content metadata, TTL 30 phút</li>
  * </ul>
  *
- * <p>SOLID — Single Responsibility: ContentService chỉ xử lý content.
- * Feed logic tách sang FeedService (TTL cache khác, query pattern khác).
+ * <p>SOLID — Single Responsibility: ContentService xử lý content + cache logic.
+ * Feed logic tách sang FeedService (TTL khác, query pattern khác).
  */
 @Service
 public class ContentService {
 
     private static final Logger log = LoggerFactory.getLogger(ContentService.class);
 
+    /** TTL cho content detail cache — 10 phút (sẽ extract thành config ở task 3.2) */
+    private static final long CONTENT_CACHE_TTL_MINUTES = 10;
+
+    /** TTL cho metadata cache — 30 phút (metadata ổn định, thay đổi rất ít) */
+    private static final long METADATA_CACHE_TTL_MINUTES = 30;
+
     private final ContentRepository contentRepository;
     private final ContentMetadataRepository metadataRepository;
     private final UserRepository userRepository;
+    private final CacheService cacheService;
 
     public ContentService(ContentRepository contentRepository,
                           ContentMetadataRepository metadataRepository,
-                          UserRepository userRepository) {
+                          UserRepository userRepository,
+                          CacheService cacheService) {
         this.contentRepository = contentRepository;
         this.metadataRepository = metadataRepository;
         this.userRepository = userRepository;
+        this.cacheService = cacheService;
     }
 
     /**
-     * Lấy content detail by ID.
+     * Lấy content detail by ID — cache-aside pattern.
      *
-     * <p>Flow hiện tại (chưa có cache):
-     * Request → DB query (findById) → map to DTO → response
+     * <p>Flow:
+     * 1. Check Redis (key = content:{id}) → HIT: return immediately
+     * 2. MISS: query PostgreSQL follower (via @Transactional readOnly)
+     * 3. SET vào Redis với TTL 10 phút
+     * 4. Return CachedResult chứa data + HIT/MISS status
      *
-     * <p>Flow sau task 3.1 (có cache):
-     * Request → Check Redis → HIT: return → MISS: DB query → SET Redis → return
+     * <p>Controller dùng CachedResult.status() để set X-Cache header.
      *
      * @param id Content ID
-     * @return ContentResponse DTO
+     * @return CachedResult chứa ContentResponse + CacheStatus
      * @throws ResourceNotFoundException nếu content không tồn tại
      */
     @Transactional(readOnly = true)
-    public ContentResponse getContentById(Long id) {
-        log.debug("Fetching content by id: {}", id);
+    public CachedResult<ContentResponse> getContentById(Long id) {
+        String cacheKey = CacheKeyBuilder.content(id);
+
+        // 1. Check Redis cache
+        ContentResponse cached = cacheService.get(cacheKey, ContentResponse.class);
+        if (cached != null) {
+            return CachedResult.hit(cached);
+        }
+
+        // 2. Cache MISS → query DB
+        log.debug("Cache MISS for content:{}, querying DB", id);
 
         Content content = contentRepository.findById(id)
                 .orElseThrow(() -> new ResourceNotFoundException("Content", id));
 
-        // Lấy author name — join logic ở service layer thay vì DB JOIN
-        // Tại sao: tách query giúp cache riêng biệt (content cache vs user cache)
+        // Lấy author name — tách query giúp cache riêng biệt (content vs user)
         String authorName = userRepository.findById(content.getAuthorId())
                 .map(User::getDisplayName)
                 .orElse("Unknown");
 
-        return mapToResponse(content, authorName);
+        ContentResponse response = mapToResponse(content, authorName);
+
+        // 3. SET vào Redis cache
+        cacheService.set(cacheKey, response, CONTENT_CACHE_TTL_MINUTES, TimeUnit.MINUTES);
+
+        return CachedResult.miss(response);
     }
 
     /**
-     * Lấy content metadata by content ID.
+     * Lấy content metadata — cache-aside pattern.
      *
-     * <p>Metadata có TTL cache dài hơn (30 phút) vì rất ổn định.
-     * Tách riêng endpoint giúp client chỉ fetch khi cần.
+     * <p>Metadata rất ổn định → TTL 30 phút (dài hơn content detail).
      */
     @Transactional(readOnly = true)
-    public ContentMetadataResponse getMetadataByContentId(Long contentId) {
-        log.debug("Fetching metadata for content: {}", contentId);
+    public CachedResult<ContentMetadataResponse> getMetadataByContentId(Long contentId) {
+        String cacheKey = CacheKeyBuilder.metadata(contentId);
 
-        // Verify content tồn tại
+        // 1. Check Redis cache
+        ContentMetadataResponse cached = cacheService.get(cacheKey, ContentMetadataResponse.class);
+        if (cached != null) {
+            return CachedResult.hit(cached);
+        }
+
+        // 2. Cache MISS → query DB
+        log.debug("Cache MISS for metadata:{}, querying DB", contentId);
+
         if (!contentRepository.existsById(contentId)) {
             throw new ResourceNotFoundException("Content", contentId);
         }
@@ -97,7 +137,12 @@ public class ContentService {
         ContentMetadata metadata = metadataRepository.findByContentId(contentId)
                 .orElseThrow(() -> new ResourceNotFoundException("ContentMetadata", contentId));
 
-        return mapToMetadataResponse(metadata);
+        ContentMetadataResponse response = mapToMetadataResponse(metadata);
+
+        // 3. SET vào Redis cache
+        cacheService.set(cacheKey, response, METADATA_CACHE_TTL_MINUTES, TimeUnit.MINUTES);
+
+        return CachedResult.miss(response);
     }
 
     /**

@@ -99,13 +99,18 @@ source/content-platform/
     │       ├── RoutingDataSource.java   (AbstractRoutingDataSource)
     │       ├── DataSourceConfig.java    (dual HikariCP pools)
     │       └── TransactionRoutingAspect.java (AOP: readOnly → follower)
+    ├── cache/                         ← Task 3.1: Cache-aside pattern
+    │   ├── CacheKeyBuilder.java       (centralized cache key factory)
+    │   ├── CacheService.java          (RedisTemplate wrapper + fault tolerance)
+    │   ├── CacheStatus.java           (enum: HIT, MISS)
+    │   └── CachedResult.java          (generic wrapper: data + status)
     ├── content/
     │   ├── Content.java             ← JPA entity
     │   ├── ContentMetadata.java     ← JPA entity (tách cho TTL cache khác)
     │   ├── ContentRepository.java   ← + cursor-based feed queries
     │   ├── ContentMetadataRepository.java
-    │   ├── ContentService.java      ← Task 2.1: CRUD business logic
-    │   ├── ContentController.java   ← Task 2.1: REST endpoints
+    │   ├── ContentService.java      ← Task 3.1: + cache-aside (Redis)
+    │   ├── ContentController.java   ← Task 3.1: + X-Cache HIT/MISS header
     │   └── dto/
     │       ├── ContentResponse.java
     │       ├── ContentMetadataResponse.java
@@ -113,8 +118,8 @@ source/content-platform/
     ├── user/
     │   ├── User.java                ← JPA entity (có version column)
     │   ├── UserRepository.java
-    │   ├── UserService.java         ← Task 2.1: Profile CRUD
-    │   ├── UserController.java      ← Task 2.1: REST endpoints
+    │   ├── UserService.java         ← Task 3.1: + cache-aside + invalidation
+    │   ├── UserController.java      ← Task 3.1: + X-Cache HIT/MISS header
     │   └── dto/
     │       ├── UserProfileResponse.java
     │       └── UpdateProfileRequest.java
@@ -140,7 +145,7 @@ source/content-platform/
 - [x] **2.1** CRUD Endpoints + Indexing
 - [x] **2.2** Materialized View / Denormalized Feed
 - [x] **2.3** Read Replica Routing
-- [ ] **3.1** Cache-Aside Pattern (Redis)
+- [x] **3.1** Cache-Aside Pattern (Redis)
 - [ ] **3.2** TTL Strategy
 - [ ] **3.3** Cache Invalidation on Write
 - [ ] **4.1** Hot Key — Request Coalescing
