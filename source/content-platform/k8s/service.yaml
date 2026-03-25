@@ -1,0 +1,31 @@
+# =============================================================================
+# Service — Expose content-platform application
+# =============================================================================
+# ClusterIP (default): internal access within cluster
+# NodePort: expose on each node's IP at a static port (cho dev/testing)
+#
+# Trong production: dùng Ingress Controller (Nginx, Traefik) phía trước
+# Service để handle TLS termination, path-based routing, rate limiting.
+#
+# Service selector: app=content-platform → route traffic tới tất cả pods
+# matching label này. K8s tự load-balance (round-robin) giữa các pods.
+# =============================================================================
+apiVersion: v1
+kind: Service
+metadata:
+  name: content-platform
+  namespace: content-platform
+  labels:
+    app: content-platform
+spec:
+  type: NodePort
+  selector:
+    app: content-platform
+  ports:
+    - name: http
+      port: 8080
+      targetPort: http
+      protocol: TCP
+      # NodePort range: 30000-32767
+      # Để K8s tự chọn nếu không chỉ định
+      nodePort: 30080

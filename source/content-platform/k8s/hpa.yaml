@@ -1,0 +1,59 @@
+# =============================================================================
+# HPA — Horizontal Pod Autoscaler
+# =============================================================================
+# Auto-scale content-platform pods dựa trên CPU utilization:
+#   - Min: 2 pods (zero downtime guarantee)
+#   - Max: 10 pods (cost ceiling)
+#   - Target CPU: 70% (headroom 30% cho traffic spike)
+#
+# Tại sao target 70%:
+#   - Traffic spike → CPU tăng → HPA trigger scale-up
+#   - New pod cần 10-30s warmup (JVM + Spring context)
+#   - Headroom 30% absorb spike trong khi new pod ready
+#   - Target 90% = headroom quá nhỏ → latency spike trước khi scale
+#
+# Scale behavior:
+#   - Scale up: nhanh (stabilization 0s) → respond to spike immediately
+#   - Scale down: chậm (stabilization 300s) → tránh flapping
+#     Ví dụ: traffic giảm → đợi 5 phút → nếu vẫn thấp → scale down
+#
+# Yêu cầu: metrics-server phải được cài trong cluster
+#   kubectl apply -f https://github.com/kubernetes-sigs/metrics-server/...
+# =============================================================================
+apiVersion: autoscaling/v2
+kind: HorizontalPodAutoscaler
+metadata:
+  name: content-platform-hpa
+  namespace: content-platform
+  labels:
+    app: content-platform
+spec:
+  scaleTargetRef:
+    apiVersion: apps/v1
+    kind: Deployment
+    name: content-platform
+  minReplicas: 2
+  maxReplicas: 10
+  metrics:
+    - type: Resource
+      resource:
+        name: cpu
+        target:
+          type: Utilization
+          # 70% CPU → trigger scale-up
+          averageUtilization: 70
+  behavior:
+    scaleUp:
+      # Scale up ngay khi cần — read-heavy cần respond nhanh
+      stabilizationWindowSeconds: 0
+      policies:
+        - type: Pods
+          value: 2
+          periodSeconds: 60
+    scaleDown:
+      # Đợi 5 phút trước khi scale down — tránh flapping
+      stabilizationWindowSeconds: 300
+      policies:
+        - type: Pods
+          value: 1
+          periodSeconds: 60

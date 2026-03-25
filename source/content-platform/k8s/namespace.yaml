@@ -1,0 +1,15 @@
+# =============================================================================
+# Namespace — Isolate content-platform resources
+# =============================================================================
+# Tại sao namespace riêng:
+#   - Resource isolation: quota, limit range per namespace
+#   - RBAC: permission scope per namespace
+#   - Cleanup dễ: kubectl delete namespace content-platform → xóa tất cả
+# =============================================================================
+apiVersion: v1
+kind: Namespace
+metadata:
+  name: content-platform
+  labels:
+    app: content-platform
+    tier: application

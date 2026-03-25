@@ -1,0 +1,148 @@
+# =============================================================================
+# Deployment — Spring Boot application
+# =============================================================================
+# Cấu hình:
+#   - 2 replicas minimum (zero downtime rolling update)
+#   - Rolling update strategy: maxSurge=1, maxUnavailable=0
+#   - 3 health probes: startup, liveness, readiness
+#   - Resource requests + limits (cho K8s scheduler + OOM protection)
+#   - ConfigMap + Secret mounted as env vars
+#
+# Rolling update flow:
+#   1. K8s tạo 1 new pod (maxSurge=1)
+#   2. New pod pass startup + readiness probe → nhận traffic
+#   3. K8s terminate 1 old pod (graceful shutdown 30s)
+#   4. Lặp lại cho pod còn lại → zero downtime
+#
+# Resource sizing cho read-heavy workload:
+#   - CPU request 250m (0.25 core): đủ cho idle + light load
+#   - CPU limit 1000m (1 core): burst capacity cho traffic spike
+#   - Memory request 512Mi: JVM heap + metaspace + thread stacks
+#   - Memory limit 768Mi: headroom cho GC spike, OOM kill nếu vượt
+# =============================================================================
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: content-platform
+  namespace: content-platform
+  labels:
+    app: content-platform
+    tier: application
+spec:
+  replicas: 2
+  selector:
+    matchLabels:
+      app: content-platform
+  strategy:
+    type: RollingUpdate
+    rollingUpdate:
+      # Tạo 1 pod mới trước khi kill pod cũ → luôn có đủ capacity
+      maxSurge: 1
+      # Không cho phép kill pod nào trước khi new pod ready → zero downtime
+      maxUnavailable: 0
+  template:
+    metadata:
+      labels:
+        app: content-platform
+        tier: application
+    spec:
+      # Graceful shutdown: K8s gửi SIGTERM → app drain connections → SIGKILL sau 30s
+      terminationGracePeriodSeconds: 30
+      containers:
+        - name: content-platform
+          image: content-platform:latest
+          imagePullPolicy: IfNotPresent
+          ports:
+            - containerPort: 8080
+              name: http
+              protocol: TCP
+
+          # ---------------------------------------------------------------
+          # Environment variables từ ConfigMap + Secret
+          # ---------------------------------------------------------------
+          envFrom:
+            - configMapRef:
+                name: content-platform-config
+            - secretRef:
+                name: content-platform-secret
+
+          env:
+            # DataSource config — reference Secret values
+            - name: SPRING_DATASOURCE_LEADER_URL
+              value: "jdbc:postgresql://pg-leader:5432/content_platform"
+            - name: SPRING_DATASOURCE_LEADER_USERNAME
+              valueFrom:
+                secretKeyRef:
+                  name: content-platform-secret
+                  key: DB_USERNAME
+            - name: SPRING_DATASOURCE_LEADER_PASSWORD
+              valueFrom:
+                secretKeyRef:
+                  name: content-platform-secret
+                  key: DB_PASSWORD
+            - name: SPRING_DATASOURCE_FOLLOWER_URL
+              value: "jdbc:postgresql://pg-follower:5432/content_platform"
+            - name: SPRING_DATASOURCE_FOLLOWER_USERNAME
+              valueFrom:
+                secretKeyRef:
+                  name: content-platform-secret
+                  key: DB_USERNAME
+            - name: SPRING_DATASOURCE_FOLLOWER_PASSWORD
+              valueFrom:
+                secretKeyRef:
+                  name: content-platform-secret
+                  key: DB_PASSWORD
+            # Redis config
+            - name: SPRING_DATA_REDIS_HOST
+              value: "redis"
+            - name: SPRING_DATA_REDIS_PORT
+              value: "6379"
+
+          # ---------------------------------------------------------------
+          # Health Probes — Spring Boot Actuator
+          # ---------------------------------------------------------------
+
+          # Startup probe: JVM cần 10-30s warmup
+          # Cho phép tối đa 60s (failureThreshold * periodSeconds = 12 * 5 = 60s)
+          startupProbe:
+            httpGet:
+              path: /actuator/health/liveness
+              port: http
+            initialDelaySeconds: 10
+            periodSeconds: 5
+            failureThreshold: 12
+            timeoutSeconds: 3
+
+          # Liveness probe: "App còn sống không?"
+          # Fail → K8s restart pod (self-healing)
+          livenessProbe:
+            httpGet:
+              path: /actuator/health/liveness
+              port: http
+            periodSeconds: 15
+            failureThreshold: 3
+            timeoutSeconds: 3
+
+          # Readiness probe: "App sẵn sàng nhận traffic không?"
+          # Fail → K8s remove pod khỏi Service endpoints
+          readinessProbe:
+            httpGet:
+              path: /actuator/health/readiness
+              port: http
+            periodSeconds: 10
+            failureThreshold: 3
+            timeoutSeconds: 3
+
+          # ---------------------------------------------------------------
+          # Resource Requests + Limits
+          # ---------------------------------------------------------------
+          resources:
+            requests:
+              # Minimum resources K8s guarantee cho pod
+              cpu: "250m"
+              memory: "512Mi"
+            limits:
+              # Maximum resources pod được dùng
+              # CPU throttle nếu vượt, OOM kill nếu memory vượt
+              cpu: "1000m"
+              memory: "768Mi"

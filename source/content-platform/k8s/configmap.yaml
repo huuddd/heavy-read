@@ -1,0 +1,48 @@
+# =============================================================================
+# ConfigMap — Application config (non-sensitive)
+# =============================================================================
+# Externalize config ra khỏi Docker image:
+#   - Thay đổi config không cần rebuild image
+#   - Cùng image chạy trên dev/staging/prod với config khác nhau
+#   - Mount as environment variables cho Spring Boot
+#
+# Spring Boot đọc env vars tự động:
+#   SPRING_PROFILES_ACTIVE → spring.profiles.active
+#   APP_CACHE_TTL_CONTENT_DETAIL_MINUTES → app.cache.ttl.content-detail-minutes
+# =============================================================================
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: content-platform-config
+  namespace: content-platform
+  labels:
+    app: content-platform
+data:
+  # Spring profile
+  SPRING_PROFILES_ACTIVE: "prod"
+
+  # Server config
+  SERVER_PORT: "8080"
+  SERVER_SHUTDOWN: "graceful"
+
+  # Cache TTL config (task 3.2)
+  APP_CACHE_TTL_CONTENT_DETAIL_MINUTES: "10"
+  APP_CACHE_TTL_USER_PROFILE_MINUTES: "3"
+  APP_CACHE_TTL_FEED_SECONDS: "45"
+  APP_CACHE_TTL_METADATA_MINUTES: "30"
+
+  # Feed refresh config (task 2.2)
+  APP_FEED_REFRESH_INTERVAL_MS: "30000"
+  APP_FEED_REFRESH_INITIAL_DELAY_MS: "60000"
+
+  # Signed URL expiry (task 5.1)
+  APP_CDN_SIGNED_URL_EXPIRY_SECONDS: "3600"
+
+  # JPA config
+  SPRING_JPA_SHOW_SQL: "false"
+  SPRING_JPA_HIBERNATE_DDL_AUTO: "none"
+
+  # Actuator — health probes cho K8s
+  MANAGEMENT_ENDPOINT_HEALTH_PROBES_ENABLED: "true"
+  MANAGEMENT_HEALTH_LIVENESSSTATE_ENABLED: "true"
+  MANAGEMENT_HEALTH_READINESSSTATE_ENABLED: "true"

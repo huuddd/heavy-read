@@ -258,7 +258,7 @@ Tầng 5: Benchmark + Report
     - CDN có thể mock bằng Nginx reverse proxy với `proxy_cache`
   - **Verify:** Response headers đúng. Signed URL hết hạn → 403. curl thấy đúng Cache-Control.
 
-- [ ] **5.2 Kubernetes Deployment** | Độ khó: **M** (~4h)
+- [x] **5.2 Kubernetes Deployment** | Độ khó: **M** (~4h)
   - **Output:** `k8s/deployment.yaml`, `k8s/service.yaml`, HPA config
   - **Chi tiết:**
     - Deployment: Spring Boot app với 2 replicas (min)

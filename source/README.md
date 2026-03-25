@@ -87,7 +87,13 @@ source/content-platform/
 │   │   └── init-follower.sh        ← pg_basebackup + standby config
 │   └── redis/
 │       └── redis.conf              ← Redis cache config (256mb, allkeys-lru)
-├── k8s/                            ← (Task 5.2)
+├── k8s/                            ← Task 5.2: Kubernetes manifests
+│   ├── namespace.yaml             (isolate resources)
+│   ├── configmap.yaml             (non-sensitive app config)
+│   ├── secret.yaml                (DB/Redis passwords, signed URL key)
+│   ├── deployment.yaml            (2 replicas, probes, resources)
+│   ├── service.yaml               (NodePort:30080)
+│   └── hpa.yaml                   (auto-scale 2-10 pods, CPU 70%)
 └── src/main/java/com/example/platform/
     ├── ContentPlatformApplication.java  ← Main entry point
     ├── config/
@@ -161,7 +167,7 @@ source/content-platform/
 - [x] **4.3** Cache Stampede Fix
 - [x] **4.4** Cache Versioning
 - [x] **5.1** Signed URL + Cache-Control Headers
-- [ ] **5.2** Kubernetes Deployment
+- [x] **5.2** Kubernetes Deployment
 - [ ] **6.1** Load Test Scripts (k6)
 - [ ] **6.2** Benchmark Tables
 - [ ] **6.3** Architecture Report
