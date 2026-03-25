@@ -242,7 +242,7 @@ Tầng 5: Benchmark + Report
 > **Mục tiêu:** Hiểu CDN edge cache, set đúng headers, deploy lên K8s.
 > **Giải quyết vấn đề đề bài:** §4.7 CDN & Global Reads
 
-- [ ] **5.1 Signed URL + Cache-Control Headers** | Độ khó: **M** (~4h)
+- [x] **5.1 Signed URL + Cache-Control Headers** | Độ khó: **M** (~4h)
   - **Output:** `SignedUrlService` + đúng `Cache-Control` header cho từng content type
   - **Chi tiết:**
     - **Signed URL:** HMAC-SHA256 signature cho media URLs

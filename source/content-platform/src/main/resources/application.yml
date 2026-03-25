@@ -150,3 +150,8 @@ app:
       user-profile-minutes: 3
       feed-seconds: 45
       metadata-minutes: 30
+  # Signed URL config — task 5.1
+  cdn:
+    signed-url:
+      secret-key: ${CDN_SIGNED_URL_SECRET:my-super-secret-key-for-hmac-sha256-signing}
+      expiry-seconds: 3600

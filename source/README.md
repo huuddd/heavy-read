@@ -109,6 +109,9 @@ source/content-platform/
     │   ├── KeyFanoutCache.java        (Task 4.2: shard hot key → N replicas)
     │   ├── StampedeGuard.java         (Task 4.3: probabilistic early refresh)
     │   └── VersionedCacheService.java (Task 4.4: versioned key read/write)
+    ├── cdn/                          ← Task 5.1: CDN layer
+    │   ├── SignedUrlService.java      (HMAC-SHA256 signed URL generation + verify)
+    │   └── CacheControlService.java   (Cache-Control header per content type)
     ├── content/
     │   ├── Content.java             ← JPA entity
     │   ├── ContentMetadata.java     ← JPA entity (tách cho TTL cache khác)
@@ -157,7 +160,7 @@ source/content-platform/
 - [x] **4.2** Hot Key — Cache Key Fanout
 - [x] **4.3** Cache Stampede Fix
 - [x] **4.4** Cache Versioning
-- [ ] **5.1** Signed URL + Cache-Control Headers
+- [x] **5.1** Signed URL + Cache-Control Headers
 - [ ] **5.2** Kubernetes Deployment
 - [ ] **6.1** Load Test Scripts (k6)
 - [ ] **6.2** Benchmark Tables

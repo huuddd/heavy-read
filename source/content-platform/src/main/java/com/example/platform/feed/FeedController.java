@@ -1,6 +1,8 @@
 package com.example.platform.feed;
 
+import com.example.platform.cdn.CacheControlService;
 import com.example.platform.feed.dto.FeedResponse;
+import org.springframework.http.HttpHeaders;
 import org.springframework.http.ResponseEntity;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.RequestMapping;
@@ -25,19 +27,29 @@ import java.time.OffsetDateTime;
  *
  * <p>Feed có TTL cache ngắn nhất (45s) vì content mới liên tục được tạo
  * → stale data trong feed ảnh hưởng UX hơn content detail.
+ * Cache-Control (task 5.1): public, max-age=30, s-maxage=45.
  */
 @RestController
 @RequestMapping("/api/v1/feed")
 public class FeedController {
 
     private final FeedService feedService;
+    private final CacheControlService cacheControlService;
 
-    public FeedController(FeedService feedService) {
+    public FeedController(FeedService feedService,
+                          CacheControlService cacheControlService) {
         this.feedService = feedService;
+        this.cacheControlService = cacheControlService;
     }
 
     /**
      * GET /api/v1/feed — Lấy feed với cursor-based pagination.
+     *
+     * <p>Response headers:
+     * <ul>
+     *   <li>X-Cache: MISS (feed hiện tại chưa dùng CachedResult)</li>
+     *   <li>Cache-Control: public, max-age=30, s-maxage=45, stale-while-revalidate=60</li>
+     * </ul>
      *
      * @param cursor  ISO-8601 datetime string (optional, null cho trang đầu)
      * @param size    Số items mỗi page (default 20, max 50)
@@ -56,6 +68,7 @@ public class FeedController {
         FeedResponse feed = feedService.getFeed(cursorDateTime, size);
         return ResponseEntity.ok()
                 .header("X-Cache", "MISS")
+                .header(HttpHeaders.CACHE_CONTROL, cacheControlService.feed())
                 .body(feed);
     }
 }

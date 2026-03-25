@@ -1,9 +1,11 @@
 package com.example.platform.user;
 
 import com.example.platform.cache.CachedResult;
+import com.example.platform.cdn.CacheControlService;
 import com.example.platform.user.dto.UpdateProfileRequest;
 import com.example.platform.user.dto.UserProfileResponse;
 import jakarta.validation.Valid;
+import org.springframework.http.HttpHeaders;
 import org.springframework.http.ResponseEntity;
 import org.springframework.web.bind.annotation.*;
 
@@ -12,36 +14,47 @@ import org.springframework.web.bind.annotation.*;
  *
  * <p>Endpoints:
  * <ul>
- *   <li>GET /api/v1/users/{id}/profile — đọc profile (cache-aside, task 3.1)</li>
- *   <li>PUT /api/v1/users/{id}/profile — update profile (trigger version bump + invalidation)</li>
+ *   <li>GET /api/v1/users/{id}/profile — đọc profile (versioned cache-aside, task 4.4)</li>
+ *   <li>PUT /api/v1/users/{id}/profile — update profile (trigger version bump + proactive cache)</li>
  * </ul>
  *
  * <p>Design: Thin Controller — business logic ở UserService.
  * X-Cache header dynamic từ CachedResult (HIT/MISS).
+ * Cache-Control: private (task 5.1) — user-specific data, chỉ browser cache.
  */
 @RestController
 @RequestMapping("/api/v1/users")
 public class UserController {
 
     private final UserService userService;
+    private final CacheControlService cacheControlService;
 
-    public UserController(UserService userService) {
+    public UserController(UserService userService,
+                          CacheControlService cacheControlService) {
         this.userService = userService;
+        this.cacheControlService = cacheControlService;
     }
 
     /**
      * GET /api/v1/users/{id}/profile — Đọc user profile.
      *
-     * <p>Cache strategy: Cache-aside, TTL 3 phút.
+     * <p>Cache strategy: Versioned cache-aside, TTL 3 phút.
      * Cache versioning (task 4.4): key = user:{id}:v{version}:profile
      *
-     * <p>Response header X-Cache: HIT (từ Redis) | MISS (từ DB, đã cache)
+     * <p>Response headers:
+     * <ul>
+     *   <li>X-Cache: HIT (từ Redis) | MISS (từ DB, đã cache)</li>
+     *   <li>Cache-Control: private, max-age=60, stale-while-revalidate=120</li>
+     *   <li>ETag: "user-{id}-v{version}" — cho conditional GET</li>
+     * </ul>
      */
     @GetMapping("/{id}/profile")
     public ResponseEntity<UserProfileResponse> getProfile(@PathVariable Long id) {
         CachedResult<UserProfileResponse> result = userService.getProfile(id);
         return ResponseEntity.ok()
                 .header("X-Cache", result.status().name())
+                .header(HttpHeaders.CACHE_CONTROL, cacheControlService.userProfile())
+                .header(HttpHeaders.ETAG, "\"user-" + id + "-v" + result.data().version() + "\"")
                 .body(result.data());
     }
 
@@ -50,13 +63,16 @@ public class UserController {
      *
      * <p>Write operation → leader DB (task 2.3).
      * DB trigger tự bump version nếu data thực sự thay đổi.
-     * Cache invalidation: delete stale cache key sau update.
+     * Cache versioning (task 4.4): proactive populate new versioned key.
+     * Cache-Control: no-store — write operations KHÔNG cache.
      */
     @PutMapping("/{id}/profile")
     public ResponseEntity<UserProfileResponse> updateProfile(
             @PathVariable Long id,
             @Valid @RequestBody UpdateProfileRequest request) {
         UserProfileResponse profile = userService.updateProfile(id, request);
-        return ResponseEntity.ok(profile);
+        return ResponseEntity.ok()
+                .header(HttpHeaders.CACHE_CONTROL, cacheControlService.noStore())
+                .body(profile);
     }
 }
