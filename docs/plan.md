@@ -120,7 +120,7 @@ Tầng 5: Benchmark + Report
   - **Đo lường:** `EXPLAIN ANALYZE` trước/sau index → ghi vào doc
   - **Verify:** Tất cả 6 endpoints trả response đúng
 
-- [ ] **2.2 Materialized View / Denormalized Feed** | Độ khó: **M** (~3h)
+- [x] **2.2 Materialized View / Denormalized Feed** | Độ khó: **M** (~3h)
   - **Output:** Feed query không JOIN runtime — dùng materialized view hoặc denormalized table
   - **Chi tiết:**
     - Tạo `materialized view feed_view` JOIN contents + users + metadata

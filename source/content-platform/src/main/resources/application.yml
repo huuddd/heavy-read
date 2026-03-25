@@ -139,6 +139,10 @@ app:
         idle-timeout: 30000
         connection-timeout: 10000
         max-lifetime: 600000
+  # Feed materialized view refresh — task 2.2
+  feed:
+    refresh-interval-ms: 30000
+    refresh-initial-delay-ms: 60000
   # Cache TTL config — dùng cho task 3.2
   cache:
     ttl:

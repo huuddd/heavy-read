@@ -113,7 +113,10 @@ source/content-platform/
     │       ├── UserProfileResponse.java
     │       └── UpdateProfileRequest.java
     ├── feed/
-    │   ├── FeedService.java         ← Task 2.1: Feed + cursor pagination
+    │   ├── FeedEntry.java           ← Task 2.2: JPA entity mapping feed_view MV
+    │   ├── FeedEntryRepository.java ← Task 2.2: Read-only repo cho MV
+    │   ├── FeedService.java         ← Task 2.2: Refactored — query MV thay vì JOIN
+    │   ├── FeedViewRefreshScheduler.java ← Task 2.2: @Scheduled refresh MV (30s)
     │   ├── FeedController.java      ← Task 2.1: GET /api/v1/feed
     │   └── dto/
     │       ├── FeedItemResponse.java
@@ -129,7 +132,7 @@ source/content-platform/
 - [x] **1.2** Database Schema + Seed Data
 - [x] **1.3** Spring Boot Project Scaffold
 - [x] **2.1** CRUD Endpoints + Indexing
-- [ ] **2.2** Materialized View / Denormalized Feed
+- [x] **2.2** Materialized View / Denormalized Feed
 - [ ] **2.3** Read Replica Routing
 - [ ] **3.1** Cache-Aside Pattern (Redis)
 - [ ] **3.2** TTL Strategy

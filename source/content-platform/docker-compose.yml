@@ -41,10 +41,12 @@ services:
       # 02: schema.sql     → tạo tables + triggers
       # 03: seed.sql       → seed 100k content + 10k users
       # 04: indexes.sql    → tạo indexes SAU seed (best practice bulk loading)
+      # 05: materialized-view.sql → feed_view denormalized (task 2.2)
       - ./docker/pg-leader/init-leader.sh:/docker-entrypoint-initdb.d/01-init-leader.sh
       - ./docker/pg-leader/02-schema.sql:/docker-entrypoint-initdb.d/02-schema.sql
       - ./docker/pg-leader/03-seed.sql:/docker-entrypoint-initdb.d/03-seed.sql
       - ./docker/pg-leader/04-indexes.sql:/docker-entrypoint-initdb.d/04-indexes.sql
+      - ./docker/pg-leader/05-materialized-view.sql:/docker-entrypoint-initdb.d/05-materialized-view.sql
       # Custom postgresql.conf cho replication
       - ./docker/pg-leader/postgresql.conf:/etc/postgresql/postgresql.conf
       # pg_hba.conf cho phép replication connection
