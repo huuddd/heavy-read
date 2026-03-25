@@ -1,0 +1,176 @@
+# =============================================================================
+# Docker Compose — Read-Heavy Content Delivery Platform
+# =============================================================================
+# Kiến trúc:
+#   - pg-leader:   PostgreSQL 15 primary node (R/W) — port 5432
+#   - pg-follower:  PostgreSQL 15 standby node (R/O) — port 5433
+#   - redis:        Redis 7 standalone cache — port 6379
+#   - app:          Spring Boot 3.x application — port 8080
+#
+# Tại sao dùng Docker Compose:
+#   - Reproducible environment: ai chạy cũng ra kết quả benchmark tương đương
+#   - Isolation: mỗi PG instance là container riêng, tránh conflict config
+#   - Onboarding: `docker-compose up` — toàn bộ stack sẵn sàng trong 30s
+#
+# Replication strategy: Async streaming replication
+#   - Leader ghi WAL → stream liên tục sang follower
+#   - Follower replay WAL → eventual consistency (lag vài ms)
+#   - Chọn async vì đề bài cho phép eventual consistency cho read path
+# =============================================================================
+
+services:
+  # ===========================================================================
+  # PostgreSQL Leader (Primary) — nhận tất cả WRITE operations
+  # ===========================================================================
+  pg-leader:
+    image: postgres:15-alpine
+    container_name: pg-leader
+    hostname: pg-leader
+    ports:
+      - "5432:5432"
+    environment:
+      POSTGRES_DB: content_platform
+      POSTGRES_USER: app_user
+      POSTGRES_PASSWORD: app_password
+      # Biến dùng trong init script để tạo replication user
+      REPLICATION_USER: repl_user
+      REPLICATION_PASSWORD: repl_password
+    volumes:
+      # Init scripts chạy 1 lần khi container tạo lần đầu (alphabetical order)
+      # 01: init-leader.sh → tạo replication user + slot
+      # 02: schema.sql     → tạo tables + triggers
+      # 03: seed.sql       → seed 100k content + 10k users
+      # 04: indexes.sql    → tạo indexes SAU seed (best practice bulk loading)
+      - ./docker/pg-leader/init-leader.sh:/docker-entrypoint-initdb.d/01-init-leader.sh
+      - ./docker/pg-leader/02-schema.sql:/docker-entrypoint-initdb.d/02-schema.sql
+      - ./docker/pg-leader/03-seed.sql:/docker-entrypoint-initdb.d/03-seed.sql
+      - ./docker/pg-leader/04-indexes.sql:/docker-entrypoint-initdb.d/04-indexes.sql
+      # Custom postgresql.conf cho replication
+      - ./docker/pg-leader/postgresql.conf:/etc/postgresql/postgresql.conf
+      # pg_hba.conf cho phép replication connection
+      - ./docker/pg-leader/pg_hba.conf:/etc/postgresql/pg_hba.conf
+      # Persistent data volume
+      - pg-leader-data:/var/lib/postgresql/data
+    command: postgres -c config_file=/etc/postgresql/postgresql.conf -c hba_file=/etc/postgresql/pg_hba.conf
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U app_user -d content_platform"]
+      interval: 5s
+      timeout: 5s
+      retries: 10
+      start_period: 10s
+    networks:
+      - platform-net
+
+  # ===========================================================================
+  # PostgreSQL Follower (Standby) — nhận tất cả READ operations
+  # ---------------------------------------------------------------------------
+  # Follower dùng pg_basebackup để clone data từ leader lần đầu,
+  # sau đó liên tục nhận WAL stream để đồng bộ.
+  # hot_standby=on cho phép chạy SELECT trên follower.
+  # ===========================================================================
+  pg-follower:
+    image: postgres:15-alpine
+    container_name: pg-follower
+    hostname: pg-follower
+    ports:
+      - "5433:5432"
+    environment:
+      # Không dùng POSTGRES_DB/USER/PASSWORD vì data clone từ leader
+      PGUSER: repl_user
+      PGPASSWORD: repl_password
+    volumes:
+      # Script khởi tạo follower bằng pg_basebackup
+      - ./docker/pg-follower/init-follower.sh:/init-follower.sh
+      # Persistent data volume (riêng với leader)
+      - pg-follower-data:/var/lib/postgresql/data
+    # Entrypoint custom: clone từ leader nếu chưa có data, rồi start PG
+    entrypoint: /bin/bash /init-follower.sh
+    depends_on:
+      pg-leader:
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U app_user -d content_platform"]
+      interval: 5s
+      timeout: 5s
+      retries: 10
+      start_period: 30s
+    networks:
+      - platform-net
+
+  # ===========================================================================
+  # Redis 7 — Application-level cache (L2)
+  # ---------------------------------------------------------------------------
+  # Standalone mode đủ cho single-region, 100k content × ~2KB ≈ 200MB.
+  # maxmemory-policy: allkeys-lru — evict key ít dùng nhất khi đầy.
+  # Tắt RDB/AOF persistence vì đây là cache, không phải primary storage.
+  # ===========================================================================
+  redis:
+    image: redis:7-alpine
+    container_name: redis
+    hostname: redis
+    ports:
+      - "6379:6379"
+    volumes:
+      - ./docker/redis/redis.conf:/usr/local/etc/redis/redis.conf
+    command: redis-server /usr/local/etc/redis/redis.conf
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 5s
+      timeout: 3s
+      retries: 5
+      start_period: 5s
+    networks:
+      - platform-net
+
+  # ===========================================================================
+  # Spring Boot Application
+  # ---------------------------------------------------------------------------
+  # Multi-stage Docker build: JDK (build) → JRE (runtime) → image ~200MB
+  # Kết nối: pg-leader (write), pg-follower (read), redis (cache)
+  # Health check qua Spring Boot Actuator: /actuator/health
+  # ===========================================================================
+  app:
+    build:
+      context: .
+      dockerfile: Dockerfile
+    container_name: content-platform-app
+    hostname: app
+    ports:
+      - "8080:8080"
+    environment:
+      # Spring profile: default (dùng hostname Docker: pg-leader, redis...)
+      SPRING_PROFILES_ACTIVE: default
+      # JVM memory: phù hợp cho Docker container
+      JAVA_OPTS: "-Xms256m -Xmx512m"
+    depends_on:
+      pg-leader:
+        condition: service_healthy
+      pg-follower:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD-SHELL", "wget -qO- http://localhost:8080/actuator/health || exit 1"]
+      interval: 10s
+      timeout: 5s
+      retries: 10
+      start_period: 60s
+    networks:
+      - platform-net
+
+# =============================================================================
+# Volumes — Persistent storage cho PG data
+# =============================================================================
+volumes:
+  pg-leader-data:
+    driver: local
+  pg-follower-data:
+    driver: local
+
+# =============================================================================
+# Network — Tất cả service dùng chung 1 bridge network
+# Service name = hostname, các container giao tiếp qua tên: pg-leader, redis...
+# =============================================================================
+networks:
+  platform-net:
+    driver: bridge
