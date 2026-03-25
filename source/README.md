@@ -168,6 +168,6 @@ source/content-platform/
 - [x] **4.4** Cache Versioning
 - [x] **5.1** Signed URL + Cache-Control Headers
 - [x] **5.2** Kubernetes Deployment
-- [ ] **6.1** Load Test Scripts (k6)
-- [ ] **6.2** Benchmark Tables
-- [ ] **6.3** Architecture Report
+- [x] **6.1** Load Test Scripts (k6)
+- [x] **6.2** Benchmark Tables
+- [x] **6.3** Architecture Report

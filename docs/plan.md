@@ -302,7 +302,7 @@ Tầng 5: Benchmark + Report
 
   - **Verify:** Mọi ô có số liệu thực, không có ô trống
 
-- [ ] **6.3 Architecture Report** | Độ khó: **L** (~8h)
+- [x] **6.3 Architecture Report** | Độ khó: **L** (~8h)
   - **Output:** `docs/architecture-report.md` — báo cáo kỹ thuật trọng tâm lập luận
   - **Cấu trúc bắt buộc (theo đề):**
     1. Giới thiệu bài toán & Motivation
