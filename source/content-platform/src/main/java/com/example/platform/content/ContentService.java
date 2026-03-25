@@ -5,6 +5,7 @@ import com.example.platform.cache.CacheService;
 import com.example.platform.cache.CachedResult;
 import com.example.platform.cache.CacheTtlProperties;
 import com.example.platform.cache.HotKeyCoalescer;
+import com.example.platform.cache.KeyFanoutCache;
 import com.example.platform.common.ResourceNotFoundException;
 import com.example.platform.content.dto.ContentMetadataResponse;
 import com.example.platform.content.dto.ContentResponse;
@@ -55,34 +56,39 @@ public class ContentService {
     private final CacheService cacheService;
     private final CacheTtlProperties ttlProperties;
     private final HotKeyCoalescer hotKeyCoalescer;
+    private final KeyFanoutCache keyFanoutCache;
 
     public ContentService(ContentRepository contentRepository,
                           ContentMetadataRepository metadataRepository,
                           UserRepository userRepository,
                           CacheService cacheService,
                           CacheTtlProperties ttlProperties,
-                          HotKeyCoalescer hotKeyCoalescer) {
+                          HotKeyCoalescer hotKeyCoalescer,
+                          KeyFanoutCache keyFanoutCache) {
         this.contentRepository = contentRepository;
         this.metadataRepository = metadataRepository;
         this.userRepository = userRepository;
         this.cacheService = cacheService;
         this.ttlProperties = ttlProperties;
         this.hotKeyCoalescer = hotKeyCoalescer;
+        this.keyFanoutCache = keyFanoutCache;
     }
 
     /**
-     * Lấy content detail by ID — cache-aside + hot key coalescing.
+     * Lấy content detail by ID — cache-aside + coalescing + key fanout.
      *
-     * <p>Flow (task 3.1 + 4.1):
-     * 1. Check Redis (key = content:{id}) → HIT: return immediately
+     * <p>Flow (task 3.1 + 4.1 + 4.2) — 3 layers bảo vệ:
+     * 1. Check Redis qua KeyFanoutCache (hash → 1 shard) → HIT: return
      * 2. MISS → HotKeyCoalescer.coalesce(key, dbQuery)
-     *    → Winner thread: query DB → SET cache → return
-     *    → Loser threads: chờ kết quả từ winner (no duplicate DB queries)
+     *    → Winner thread: query DB → fanout SET all shards → return
+     *    → Loser threads: chờ CompletableFuture (no duplicate DB queries)
      * 3. Return CachedResult chứa data + HIT/MISS status
      *
-     * <p>Hot key scenario: content viral (id=42) nhận 10,000 req/s
-     * → cache miss đồng loạt → coalescer giới hạn chỉ 1 DB query
-     * → 9,999 threads chờ CompletableFuture → tất cả nhận cùng kết quả.
+     * <p>Defense in depth cho hot key scenario (content viral 10k req/s):
+     * <ul>
+     *   <li>Layer 1 — Fanout: load phân tán 8 Redis shards (÷8 per shard)</li>
+     *   <li>Layer 2 — Coalescing: 10k cache miss → 1 DB query (1000x reduction)</li>
+     * </ul>
      *
      * @param id Content ID
      * @return CachedResult chứa ContentResponse + CacheStatus
@@ -92,8 +98,8 @@ public class ContentService {
     public CachedResult<ContentResponse> getContentById(Long id) {
         String cacheKey = CacheKeyBuilder.content(id);
 
-        // 1. Check Redis cache
-        ContentResponse cached = cacheService.get(cacheKey, ContentResponse.class);
+        // 1. Check Redis cache qua fanout (hash → 1 shard)
+        ContentResponse cached = keyFanoutCache.get(cacheKey, ContentResponse.class);
         if (cached != null) {
             return CachedResult.hit(cached);
         }
@@ -113,8 +119,8 @@ public class ContentService {
 
             ContentResponse result = mapToResponse(content, authorName);
 
-            // SET vào Redis cache — chỉ winner thread thực hiện
-            cacheService.set(cacheKey, result, ttlProperties.getContentDetailMinutes(), TimeUnit.MINUTES);
+            // Fanout SET → ghi tất cả N shards — chỉ winner thread thực hiện
+            keyFanoutCache.set(cacheKey, result, ttlProperties.getContentDetailMinutes(), TimeUnit.MINUTES);
 
             return result;
         });

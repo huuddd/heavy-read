@@ -105,7 +105,8 @@ source/content-platform/
     │   ├── CacheStatus.java           (enum: HIT, MISS)
     │   ├── CachedResult.java          (generic wrapper: data + status)
     │   ├── CacheTtlProperties.java    (Task 3.2: TTL config per data type)
-    │   └── HotKeyCoalescer.java       (Task 4.1: ConcurrentHashMap + CompletableFuture)
+    │   ├── HotKeyCoalescer.java       (Task 4.1: ConcurrentHashMap + CompletableFuture)
+    │   └── KeyFanoutCache.java        (Task 4.2: shard hot key → N replicas)
     ├── content/
     │   ├── Content.java             ← JPA entity
     │   ├── ContentMetadata.java     ← JPA entity (tách cho TTL cache khác)
@@ -151,7 +152,7 @@ source/content-platform/
 - [x] **3.2** TTL Strategy
 - [x] **3.3** Cache Invalidation on Write
 - [x] **4.1** Hot Key — Request Coalescing
-- [ ] **4.2** Hot Key — Cache Key Fanout
+- [x] **4.2** Hot Key — Cache Key Fanout
 - [ ] **4.3** Cache Stampede Fix
 - [ ] **4.4** Cache Versioning
 - [ ] **5.1** Signed URL + Cache-Control Headers

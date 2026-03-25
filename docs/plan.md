@@ -199,7 +199,7 @@ Tầng 5: Benchmark + Report
     - Cleanup: remove key khỏi map sau khi future complete
   - **Verify:** 100 concurrent requests cùng key → DB chỉ nhận 1 query (check PG log)
 
-- [ ] **4.2 Hot Key — Cache Key Fanout** | Độ khó: **M** (~3h)
+- [x] **4.2 Hot Key — Cache Key Fanout** | Độ khó: **M** (~3h)
   - **Output:** `KeyFanoutCache` — nhân bản hot key thành N shard để giảm tải Redis single slot
   - **Chi tiết:**
     - Hot key `content:{id}` → `content:{id}:shard:{0..N-1}` (N = 8 hoặc configurable)
