@@ -148,7 +148,7 @@ source/content-platform/
 - [x] **2.3** Read Replica Routing
 - [x] **3.1** Cache-Aside Pattern (Redis)
 - [x] **3.2** TTL Strategy
-- [ ] **3.3** Cache Invalidation on Write
+- [x] **3.3** Cache Invalidation on Write
 - [ ] **4.1** Hot Key — Request Coalescing
 - [ ] **4.2** Hot Key — Cache Key Fanout
 - [ ] **4.3** Cache Stampede Fix

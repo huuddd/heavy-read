@@ -33,6 +33,9 @@ public final class CacheKeyBuilder {
     /** Prefix cho user profile cache */
     private static final String USER_PREFIX = "user";
 
+    /** Prefix cho feed page cache */
+    private static final String FEED_PREFIX = "feed";
+
     /** Separator giữa các phần của key */
     private static final String SEP = ":";
 
@@ -73,5 +76,32 @@ public final class CacheKeyBuilder {
      */
     public static String userProfile(Long userId) {
         return USER_PREFIX + SEP + userId + SEP + "profile";
+    }
+
+    /**
+     * Cache key cho feed page (cursor-based).
+     * Ví dụ: feed:page:2024-01-15T10:30:00Z hoặc feed:page:first
+     *
+     * <p>cursor = null → "first" (trang đầu).
+     *
+     * @param cursor Cursor string (createdAt ISO format) hoặc null
+     * @return Cache key string
+     */
+    public static String feedPage(String cursor) {
+        String cursorPart = (cursor == null || cursor.isBlank()) ? "first" : cursor;
+        return FEED_PREFIX + SEP + "page" + SEP + cursorPart;
+    }
+
+    /**
+     * Pattern cho tất cả feed page cache keys.
+     * Dùng cho cascade invalidation khi content mới được tạo.
+     * Ví dụ: feed:*
+     *
+     * <p>⚠️ Dùng với CacheService.deleteByPattern() — SCAN based, safe cho production.
+     *
+     * @return Glob pattern string
+     */
+    public static String feedPattern() {
+        return FEED_PREFIX + SEP + "*";
     }
 }

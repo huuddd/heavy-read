@@ -3,9 +3,13 @@ package com.example.platform.cache;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
+import org.springframework.data.redis.core.Cursor;
 import org.springframework.data.redis.core.RedisTemplate;
+import org.springframework.data.redis.core.ScanOptions;
 import org.springframework.stereotype.Service;
 
+import java.util.HashSet;
+import java.util.Set;
 import java.util.concurrent.TimeUnit;
 
 /**
@@ -122,6 +126,50 @@ public class CacheService {
         } catch (Exception e) {
             log.warn("Cache DELETE failed for key '{}': {}", key, e.getMessage());
             return false;
+        }
+    }
+
+    /**
+     * Xóa tất cả cache keys matching pattern — dùng cho cascade invalidation.
+     *
+     * <p>Ví dụ: deleteByPattern("feed:*") → xóa tất cả feed page cache.
+     *
+     * <p>Dùng SCAN thay vì KEYS:
+     * <ul>
+     *   <li>KEYS pattern → O(N) blocking — nguy hiểm trên production</li>
+     *   <li>SCAN pattern → O(N) nhưng chia thành batch nhỏ, không block event loop</li>
+     * </ul>
+     *
+     * <p>Fault tolerance: Redis error → log.warn, return 0. Write operation không bị block.
+     *
+     * @param pattern Glob pattern (ví dụ: "feed:*")
+     * @return Số keys đã xóa
+     */
+    public long deleteByPattern(String pattern) {
+        try {
+            Set<String> keys = new HashSet<>();
+            ScanOptions scanOptions = ScanOptions.scanOptions().match(pattern).count(100).build();
+
+            // SCAN: iterate qua keyspace theo batch (count = 100 keys/batch)
+            try (Cursor<String> cursor = redisTemplate.scan(scanOptions)) {
+                while (cursor.hasNext()) {
+                    keys.add(cursor.next());
+                }
+            }
+
+            if (keys.isEmpty()) {
+                log.debug("Cache DELETE by pattern '{}': no keys found", pattern);
+                return 0;
+            }
+
+            // Batch delete — 1 round-trip cho tất cả keys
+            Long deleted = redisTemplate.delete(keys);
+            long count = deleted != null ? deleted : 0;
+            log.info("Cache DELETE by pattern '{}': {} keys removed", pattern, count);
+            return count;
+        } catch (Exception e) {
+            log.warn("Cache DELETE by pattern '{}' failed: {}", pattern, e.getMessage());
+            return 0;
         }
     }
 }

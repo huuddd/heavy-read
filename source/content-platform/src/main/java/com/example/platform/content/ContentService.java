@@ -144,10 +144,17 @@ public class ContentService {
     }
 
     /**
-     * Tạo content mới.
+     * Tạo content mới + cascade cache invalidation.
      *
      * <p>Write operation — đi qua leader DB (task 2.3).
-     * Sau task 3.3: trigger cache invalidation (delete feed cache keys).
+     *
+     * <p>Cache invalidation (task 3.3):
+     * Content mới → feed thay đổi (ORDER BY created_at DESC)
+     * → xóa tất cả feed page cache (feed:*)
+     * → next GET /feed sẽ cache MISS → query MV → fresh data
+     *
+     * <p>Best-effort: invalidation failure → log warning, KHÔNG block write.
+     * TTL backup → stale data tự expire sau 45s (feed TTL).
      */
     @Transactional
     public ContentResponse createContent(CreateContentRequest request) {
@@ -168,7 +175,10 @@ public class ContentService {
 
         log.info("Content created: id={}", content.getId());
 
-        // TODO (task 3.3): Cache invalidation — delete feed cache keys
+        // Cache invalidation — cascade delete feed page cache
+        // Content mới ảnh hưởng feed ordering → invalidate all feed pages
+        cacheService.deleteByPattern(CacheKeyBuilder.feedPattern());
+
         return mapToResponse(content, author.getDisplayName());
     }
 

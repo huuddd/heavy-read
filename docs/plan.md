@@ -173,7 +173,7 @@ Tầng 5: Benchmark + Report
     - `CacheKeyBuilder` include data type → `CacheService` lookup TTL theo type
   - **Verify:** Redis TTL đúng cho từng key type (`TTL content:123` vs `TTL feed:page:1`)
 
-- [ ] **3.3 Cache Invalidation on Write** | Độ khó: **M** (~3h)
+- [x] **3.3 Cache Invalidation on Write** | Độ khó: **M** (~3h)
   - **Output:** POST/PUT → delete cache key (không update trực tiếp) + invalidate related keys
   - **Chi tiết:**
     - `POST /content` → delete `feed:*` related keys (hoặc specific page keys)
