@@ -277,7 +277,7 @@ Tầng 5: Benchmark + Report
 > **Mục tiêu:** Có số liệu thực tế cho mọi claim. Báo cáo đạt trọng tâm "lập luận kiến trúc".
 > **Giải quyết vấn đề đề bài:** §4.8 Giới hạn Read Scaling, §5 Benchmark, §6 Deliverables
 
-- [ ] **6.1 Load Test Scripts (k6)** | Độ khó: **M** (~4h)
+- [x] **6.1 Load Test Scripts (k6)** | Độ khó: **M** (~4h)
   - **Output:** k6 scripts cho 5 kịch bản benchmark bắt buộc
   - **Scripts:**
     - `load-test/cold-warm-cache.js` — B1: Cold vs Warm cache
