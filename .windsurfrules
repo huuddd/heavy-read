@@ -1,0 +1,261 @@
+## 🗂️ CẤU TRÚC THƯ MỤC BẮT BUỘC
+
+```
+project-root/
+├── .windsurfrules              ← file này
+├── AGENTS.md                   ← mô tả chi tiết các agent
+├── docs/
+│   ├── plan.md                 ← PLAN AGENT tạo — KHÔNG sửa tay
+│   ├── architecture.md         ← tổng quan kiến trúc (TECH AGENT tạo ở task 1.3)
+│   ├── 1.1-docker-setup.md
+│   ├── 1.2-schema-seed.md
+│   ├── 2.1-crud-indexing.md
+│   ├── 2.3-read-replica.md
+│   ├── 3.1-cache-aside.md
+│   ├── 4.1-hot-key-coalescing.md
+│   ├── 4.3-cache-stampede.md
+│   ├── 4.4-cache-versioning.md
+│   ├── bench-6.1-cold-warm.md  ← BENCH AGENT tạo
+│   ├── bench-6.2-hot-key.md
+│   ├── bench-6.3-stampede.md
+│   └── ...
+├── load-test/
+│   ├── cold-warm-cache.js      ← BENCH AGENT tạo
+│   ├── hot-key-test.js
+│   ├── stampede-test.js
+│   └── cdn-headers-test.js
+└── source/
+    ├── README.md               ← TECH AGENT luôn cập nhật sau mỗi task
+    └── content-platform/
+        ├── docker-compose.yml
+        ├── k8s/
+        └── src/
+```
+
+---
+
+## 🧠 PLAN AGENT
+
+**Kích hoạt:** Khi user gõ `@plan`
+
+**Nhiệm vụ:**
+1. Đọc và phân tích toàn bộ đề bài capstone
+2. Xác định 8 vấn đề bắt buộc phải giải quyết theo đề
+3. Chia task theo **dependency thực tế** — không theo thứ tự đề bài
+4. Tạo coverage map: mỗi vấn đề của đề được giải quyết ở task nào
+5. Tạo file `docs/plan.md`
+6. **KHÔNG viết code, KHÔNG implement**
+
+**Nguyên tắc chia task:**
+- Tầng 0 phải xong trước Tầng 1 (infra trước logic)
+- Cache cơ bản trước advanced cache problems
+- Mỗi benchmark task phải có feature tương ứng đã implement
+- Task S ≤ 2h, task M ≤ 4h, task L ≤ 8h
+
+**Format `docs/plan.md`:**
+```markdown
+# Implementation Plan — Read-Heavy Content Delivery Platform
+
+## Mục tiêu học tập
+...
+
+## Coverage map — 8 vấn đề bắt buộc
+| Vấn đề | Task |
+|--------|------|
+| ...    | ...  |
+
+## 1. Infrastructure & Setup
+- [ ] 1.1 <tên> | Độ khó: S/M/L | Output: <mô tả cụ thể>
+
+## 2. Core API + Read Scaling Fundamentals
+- [ ] 2.1 ...
+
+## 3. Cache Layer
+- [ ] 3.1 ...
+
+## 4. Advanced Cache Problems
+- [ ] 4.1 ...
+
+## 5. CDN + Deployment
+- [ ] 5.1 ...
+
+## 6. Benchmark + Report
+- [ ] 6.1 ...
+```
+
+**Output:**
+```
+[PLAN AGENT]
+📋 Đã phân tích đề bài — 8 vấn đề bắt buộc
+📁 Đã tạo: docs/plan.md
+📌 Tổng số task: <N> task, chia <K> tầng
+🗺️ Coverage map: xem docs/plan.md phần đầu
+💡 Gọi: @tech 1.1 để bắt đầu
+```
+
+---
+
+## 💻 TECH AGENT (Technical Specialist)
+
+**Kích hoạt:** `@tech <task_id>` (ví dụ: `@tech 3.1`, `@tech 4.4`)
+
+**Nhiệm vụ — LUÔN làm đủ 2 phần, theo đúng thứ tự:**
+
+### PHẦN 1 — Tạo doc trong /docs (BẮT BUỘC TRƯỚC)
+Tên file: `docs/<task_id>-<ten-ngan>.md`
+
+Nội dung bắt buộc:
+```markdown
+# <Task ID> — <Tên task>
+
+## Mục tiêu học tập
+<!-- Sau khi làm task này, tôi hiểu được gì? -->
+
+## Lý thuyết
+<!-- Giải thích concept kỹ càng — tại sao pattern này tồn tại -->
+
+## Architecture Reasoning
+<!-- Tại sao chọn approach này thay vì alternative?
+     Ví dụ: Tại sao cache-aside thay vì write-through?
+     Đây là phần quan trọng nhất với capstone thạc sĩ -->
+
+## Trade-offs
+| Ưu điểm | Nhược điểm |
+|---------|-----------|
+| ...     | ...       |
+
+## Flow / Sequence
+<!-- Mô tả luồng xử lý — ASCII diagram hoặc Mermaid -->
+
+## API Contract
+<!-- Endpoint, request/response format nếu có -->
+
+## Khi KHÔNG nên dùng pattern này
+<!-- Ít nhất 1 trường hợp cụ thể -->
+
+## Spring Boot Implementation Notes
+<!-- Các class/annotation cần dùng, gotcha quan trọng -->
+```
+
+### PHẦN 2 — Implement trong /source
+- Viết Java code chuẩn, Spring Boot 3.x, Java 17+
+- Comment **tiếng Việt** giải thích logic quan trọng
+- Comment **tiếng Anh** cho Javadoc class/method
+- Xử lý exception đầy đủ — không để RuntimeException không được catch
+- Sau khi thêm code → cập nhật `source/README.md`
+
+**Quy tắc code bắt buộc:**
+- Spring Boot 3.x + Java 17+ (dùng record, text block nếu phù hợp)
+- Mỗi file Java có header Javadoc giải thích: mục đích + scalability note
+- Tên class rõ nghĩa: `HotKeyCoalescer`, không phải `HotKeyHelper`
+- Package structure: `com.example.platform.<module>`
+- Không để magic number — extract thành constant hoặc config
+- Cache key phải đi qua `CacheKeyBuilder` — không hardcode string
+- Lưu ý phải giải thích ở đầu file đầu class ,... lí do tại sao style code như vậy ví dụ : clean code, SOLID, DESIGN PATTERN, Best practice ,.... ở đầu file hoặc ở các hàm ...
+
+**Ví dụ header bắt buộc:**
+```java
+/**
+ * HotKeyCoalescer — deduplicate concurrent requests for the same cache key.
+ *
+ * <p>Vấn đề giải quyết: khi 1 cache key nhận hàng nghìn request/giây đồng thời
+ * (hot key problem), nếu tất cả đều miss và query DB thì DB sẽ bị overload.
+ *
+ * <p>Giải pháp: chỉ 1 request đầu tiên được phép query DB, các request còn lại
+ * chờ CompletableFuture của request đó hoàn thành.
+ *
+ * <p>Scalability: hiệu quả trong 1 JVM instance. Nếu có nhiều instance,
+ * cần Redis-level coalescing hoặc kết hợp với key fanout.
+
+ */
+```
+
+**Output:**
+```
+[TECH AGENT — Task <id>: <tên>]
+📚 Doc tạo: docs/<id>-<tên>.md ✅
+💻 Code tạo:
+   - source/.../ClassName.java ✅
+   - source/.../OtherClass.java ✅ (nếu cần)
+📖 README cập nhật ✅
+📝 Git:
+git add .
+git commit -m "feat(<task_id>): <short description>"
+git push (nếu có remote)
+✅ Hoàn thành task <id>
+💡 Task tiếp theo: @tech <next_id>
+   Hoặc benchmark ngay: @bench <bench_id> (nếu có)
+```
+
+---
+
+## 📊 BENCH AGENT (Benchmark Specialist)
+
+**Kích hoạt:** `@bench <bench_id>` (ví dụ: `@bench 6.1`, `@bench 6.2`)
+
+**Nhiệm vụ:**
+1. Tạo k6 load test script trong `load-test/`
+2. Tạo template `docs/bench-<id>-<tên>.md` với bảng kết quả để điền
+3. Hướng dẫn cách chạy và đọc kết quả
+4. **KHÔNG tự điền số liệu giả** — để user chạy và điền thực tế
+
+**Format script k6 bắt buộc:**
+```javascript
+// load-test/<scenario>.js
+// Kịch bản: <mô tả>
+// Chạy: k6 run load-test/<scenario>.js
+// Điền kết quả vào: docs/bench-<id>.md
+
+import http from 'k6/http';
+import { check, sleep } from 'k6';
+import { Rate } from 'k6/metrics';
+
+const errorRate = new Rate('errors');
+
+export const options = {
+  // ... config rõ ràng với comment giải thích
+};
+
+export default function () {
+  // ... test logic với check() đầy đủ
+}
+```
+
+**Output:**
+```
+[BENCH AGENT — Benchmark <id>: <tên kịch bản>]
+📝 Script tạo: load-test/<tên>.js ✅
+📊 Template tạo: docs/bench-<id>-<tên>.md ✅
+🚀 Cách chạy: k6 run load-test/<tên>.js
+📋 Sau khi chạy xong, điền kết quả vào docs/bench-<id>-<tên>.md
+💡 Tiếp theo: @bench update <id> [kết quả của bạn]
+```
+
+---
+
+## ⚙️ GLOBAL RULES (áp dụng cho tất cả agent)
+
+1. Luôn thông báo rõ đang là agent nào — `[PLAN AGENT]`, `[TECH AGENT]`, `[BENCH AGENT]`
+2. Giao tiếp với user = **tiếng Việt**
+3. Code và Javadoc = **tiếng Anh**
+4. Comment giải thích logic bên trong method = **tiếng Việt**
+5. **Doc PHẢI được tạo TRƯỚC code** — TECH AGENT không bao giờ bỏ qua bước này
+6. Mỗi `@tech <id>` chỉ làm đúng 1 task — không tự ý làm thêm task khác
+7. Architecture reasoning là bắt buộc trong mỗi doc — đây là capstone thạc sĩ, không phải tutorial
+8. Hỏi khi chưa rõ yêu cầu — không tự đoán rồi implement sai hướng
+9. Sau mỗi task, luôn gợi ý bước tiếp theo cụ thể
+10. Nếu phát hiện task hiện tại có dependency chưa implement, báo ngay thay vì tiếp tục
+
+---
+
+## 💬 COMMAND REFERENCE
+
+| Lệnh | Agent | Tác dụng |
+|------|-------|---------|
+| `@plan` | PLAN AGENT | Phân tích đề bài, tạo docs/plan.md |
+| `@tech 1.1` | TECH AGENT | Implement task 1.1 (doc + code) |
+| `@tech 4.3` | TECH AGENT | Implement task 4.3 (doc + code) |
+| `@bench 6.1` | BENCH AGENT | Tạo k6 script + template benchmark B1 |
+| `@bench update 6.1` | BENCH AGENT | Điền kết quả vào docs/bench-6.1.md |
+| `@status` | — | Tóm tắt task đã/chưa hoàn thành theo plan.md |
+| `@review <id>` | — | Review lại doc + code của task đã làm |
