@@ -15,6 +15,15 @@
 server:
   port: 8080
 
+# SpringDoc OpenAPI / Swagger UI
+springdoc:
+  api-docs:
+    path: /v3/api-docs
+  swagger-ui:
+    path: /swagger-ui.html
+    tags-sorter: alpha
+    operations-sorter: method
+
 # ---------------------------------------------------------------------------
 # Spring Datasource — Leader (Primary, R/W)
 # ---------------------------------------------------------------------------
