@@ -6,6 +6,7 @@ import com.example.platform.cache.CachedResult;
 import com.example.platform.cache.CacheTtlProperties;
 import com.example.platform.cache.HotKeyCoalescer;
 import com.example.platform.cache.KeyFanoutCache;
+import com.example.platform.cache.StampedeGuard;
 import com.example.platform.common.ResourceNotFoundException;
 import com.example.platform.content.dto.ContentMetadataResponse;
 import com.example.platform.content.dto.ContentResponse;
@@ -57,6 +58,7 @@ public class ContentService {
     private final CacheTtlProperties ttlProperties;
     private final HotKeyCoalescer hotKeyCoalescer;
     private final KeyFanoutCache keyFanoutCache;
+    private final StampedeGuard stampedeGuard;
 
     public ContentService(ContentRepository contentRepository,
                           ContentMetadataRepository metadataRepository,
@@ -64,7 +66,8 @@ public class ContentService {
                           CacheService cacheService,
                           CacheTtlProperties ttlProperties,
                           HotKeyCoalescer hotKeyCoalescer,
-                          KeyFanoutCache keyFanoutCache) {
+                          KeyFanoutCache keyFanoutCache,
+                          StampedeGuard stampedeGuard) {
         this.contentRepository = contentRepository;
         this.metadataRepository = metadataRepository;
         this.userRepository = userRepository;
@@ -72,22 +75,26 @@ public class ContentService {
         this.ttlProperties = ttlProperties;
         this.hotKeyCoalescer = hotKeyCoalescer;
         this.keyFanoutCache = keyFanoutCache;
+        this.stampedeGuard = stampedeGuard;
     }
 
     /**
-     * Lấy content detail by ID — cache-aside + coalescing + key fanout.
+     * Lấy content detail by ID — 4 layers bảo vệ cho hot key.
      *
-     * <p>Flow (task 3.1 + 4.1 + 4.2) — 3 layers bảo vệ:
-     * 1. Check Redis qua KeyFanoutCache (hash → 1 shard) → HIT: return
+     * <p>Flow (task 3.1 + 4.1 + 4.2 + 4.3):
+     * 1. Check Redis qua KeyFanoutCache (hash → 1 shard) → HIT:
+     *    a. StampedeGuard: kiểm tra gần expire → async refresh nếu cần
+     *    b. Return cached data ngay (kể cả stale trong early window)
      * 2. MISS → HotKeyCoalescer.coalesce(key, dbQuery)
      *    → Winner thread: query DB → fanout SET all shards → return
      *    → Loser threads: chờ CompletableFuture (no duplicate DB queries)
      * 3. Return CachedResult chứa data + HIT/MISS status
      *
-     * <p>Defense in depth cho hot key scenario (content viral 10k req/s):
+     * <p>Defense in depth:
      * <ul>
-     *   <li>Layer 1 — Fanout: load phân tán 8 Redis shards (÷8 per shard)</li>
-     *   <li>Layer 2 — Coalescing: 10k cache miss → 1 DB query (1000x reduction)</li>
+     *   <li>Layer 1 — StampedeGuard: refresh trước expire → giảm 90%+ stampede</li>
+     *   <li>Layer 2 — Fanout: load phân tán 8 Redis shards (÷8 per shard)</li>
+     *   <li>Layer 3 — Coalescing: cache miss → 1 DB query (1000x reduction)</li>
      * </ul>
      *
      * @param id Content ID
@@ -101,6 +108,14 @@ public class ContentService {
         // 1. Check Redis cache qua fanout (hash → 1 shard)
         ContentResponse cached = keyFanoutCache.get(cacheKey, ContentResponse.class);
         if (cached != null) {
+            // Stampede guard: kiểm tra gần expire → async refresh nếu cần
+            // Request hiện tại vẫn trả stale data ngay (zero latency impact)
+            long originalTtlSeconds = ttlProperties.getContentDetailMinutes() * 60;
+            stampedeGuard.checkAndRefresh(
+                    CacheKeyBuilder.content(id) + ":shard:0",
+                    originalTtlSeconds,
+                    () -> refreshContentCache(id, cacheKey)
+            );
             return CachedResult.hit(cached);
         }
 
@@ -108,24 +123,44 @@ public class ContentService {
         // Chỉ 1 thread query DB, các thread khác chờ CompletableFuture
         ContentResponse response = hotKeyCoalescer.coalesce(cacheKey, () -> {
             log.debug("Cache MISS for content:{}, querying DB (coalesced)", id);
-
-            Content content = contentRepository.findById(id)
-                    .orElseThrow(() -> new ResourceNotFoundException("Content", id));
-
-            // Lấy author name — tách query giúp cache riêng biệt (content vs user)
-            String authorName = userRepository.findById(content.getAuthorId())
-                    .map(User::getDisplayName)
-                    .orElse("Unknown");
-
-            ContentResponse result = mapToResponse(content, authorName);
-
-            // Fanout SET → ghi tất cả N shards — chỉ winner thread thực hiện
-            keyFanoutCache.set(cacheKey, result, ttlProperties.getContentDetailMinutes(), TimeUnit.MINUTES);
-
-            return result;
+            return fetchAndCacheContent(id, cacheKey);
         });
 
         return CachedResult.miss(response);
+    }
+
+    /**
+     * Fetch content từ DB và cache vào Redis (fanout all shards).
+     * Dùng bởi cả normal cache miss path và stampede guard async refresh.
+     */
+    private ContentResponse fetchAndCacheContent(Long id, String cacheKey) {
+        Content content = contentRepository.findById(id)
+                .orElseThrow(() -> new ResourceNotFoundException("Content", id));
+
+        // Lấy author name — tách query giúp cache riêng biệt (content vs user)
+        String authorName = userRepository.findById(content.getAuthorId())
+                .map(User::getDisplayName)
+                .orElse("Unknown");
+
+        ContentResponse result = mapToResponse(content, authorName);
+
+        // Fanout SET → ghi tất cả N shards
+        keyFanoutCache.set(cacheKey, result, ttlProperties.getContentDetailMinutes(), TimeUnit.MINUTES);
+
+        return result;
+    }
+
+    /**
+     * Async refresh content cache — gọi bởi StampedeGuard.
+     * Chạy trên background thread, không block request hiện tại.
+     */
+    private void refreshContentCache(Long id, String cacheKey) {
+        try {
+            log.debug("StampedeGuard: refreshing content:{} cache", id);
+            fetchAndCacheContent(id, cacheKey);
+        } catch (Exception e) {
+            log.warn("StampedeGuard: refresh failed for content:{}: {}", id, e.getMessage());
+        }
     }
 
     /**

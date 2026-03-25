@@ -209,7 +209,7 @@ Tầng 5: Benchmark + Report
     - Caffeine config: `maximumSize=1000, expireAfterWrite=10s`
   - **Verify:** Redis có N key cho 1 hot content. Load phân tán đều qua các shard.
 
-- [ ] **4.3 Cache Stampede — Probabilistic Early Refresh** | Độ khó: **L** (~6h)
+- [x] **4.3 Cache Stampede — Probabilistic Early Refresh** | Độ khó: **L** (~6h)
   - **Output:** `StampedeGuard` — refresh cache trước khi hết hạn, tránh thundering herd
   - **Chi tiết:**
     - **Implement:** Probabilistic Early Recomputation (PER algorithm)
